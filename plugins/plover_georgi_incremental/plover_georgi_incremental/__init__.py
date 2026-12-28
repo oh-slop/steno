@@ -61,6 +61,10 @@ class GeorgiIncremental(GeminiPr):
         self._mode = mode if mode in MODES else FINAL_ONLY
         # Actions of the partial stroke currently in the output, if any.
         self._shown = None
+        # Shows partial chords in stroke display tools, bypassing the engine.
+        from plover_georgi_incremental.preview import make_preview
+
+        self._preview = make_preview()
 
     @classmethod
     def get_option_info(cls):
@@ -80,8 +84,12 @@ class GeorgiIncremental(GeminiPr):
             actions = self.keymap.keys_to_actions(keys)
             if self._mode == FULL_INCREMENTAL:
                 self._incremental(actions, is_final)
-            elif is_final and actions:
+            elif not actions:
+                continue
+            elif is_final:
                 self._notify(actions)
+            elif self._preview is not None:
+                self._preview(Stroke.from_keys(actions))
 
     def _incremental(self, actions, is_final):
         if is_final:

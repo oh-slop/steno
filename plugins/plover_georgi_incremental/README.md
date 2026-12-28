@@ -19,6 +19,15 @@ setup is needed, and has a **Mode** setting next to the port:
   is itself the undo stroke (`*`) is not shown until the stroke is final,
   since an undo can't be taken back.
 
+### Live stroke display
+
+In **Final only** mode, partial chords go straight to any open
+[SVG Layout Display](https://github.com/Kaoffie/plover_svg_layout_display)
+window, so it follows the keys as you press them. They never reach the
+engine, so the paper tape, stroke log and other plugins see only final
+strokes. Other display tools can be added to `DISPLAY_TOOLS` in
+`plover_georgi_incremental/preview.py`.
+
 ## Install
 
 ```bash
@@ -32,4 +41,5 @@ and set the port to the Georgi's serial port (`/dev/cu.usbmodem…`).
 
 ```bash
 python3 -m pytest test_georgi_incremental.py
+python3 test_preview_qt.py  # needs a display
 ```

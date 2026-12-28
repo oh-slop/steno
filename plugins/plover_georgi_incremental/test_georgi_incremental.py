@@ -31,8 +31,9 @@ TRIM_TO_S = ["804000000000", "805000000000", "805000000000",
 UNDO = ["*"]
 
 
-def run_machine(hex_packets, mode):
+def run_machine(hex_packets, mode, previews=None):
     machine = GeorgiIncremental({"port": None, "mode": mode})
+    machine._preview = None if previews is None else previews.append
     keymap = Keymap(GeorgiIncremental.get_keys(),
                     system.KEYS + GeorgiIncremental.get_actions())
     keymap.set_mappings(system.KEYMAPS["Gemini PR"])
@@ -61,6 +62,19 @@ def test_final_only():
     assert run_machine(ASTERISK, FINAL_ONLY) == [["*"]]
     assert run_machine(S_T_ROLL, FINAL_ONLY) == [["S-", "T-"]]
     assert run_machine(ASTERISK + S_T_ROLL, FINAL_ONLY) == [["*"], ["S-", "T-"]]
+
+
+def test_final_only_previews_partials():
+    previews = []
+    assert run_machine(S_T_ROLL, FINAL_ONLY, previews) == [["S-", "T-"]]
+    # Partial chords go only to the preview; the final one only to the engine.
+    assert [p.steno_keys for p in previews] == [["S-"], ["S-", "T-"], ["S-", "T-"]]
+
+
+def test_incremental_has_no_preview():
+    previews = []
+    run_machine(S_T_ROLL, FULL_INCREMENTAL, previews)
+    assert previews == []
 
 
 def test_default_mode_is_final_only():
