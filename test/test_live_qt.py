@@ -19,6 +19,10 @@ class SVGLayoutDisplayTool(QDialog):
     def on_stroke(self, stroke):
         calls.append((stroke.steno_keys, QThread.currentThread() == app.thread()))
 
+    def setWindowOpacity(self, opacity):
+        calls.append(("opacity", opacity))
+        super().setWindowOpacity(opacity)
+
 class OtherTool(QDialog):
     def on_stroke(self, stroke):
         calls.append(("wrong tool", None))
@@ -31,9 +35,15 @@ hidden = SVGLayoutDisplayTool()  # never shown: should not be called
 holder = {}
 t = threading.Thread(target=lambda: holder.update(p=make_preview())); t.start(); t.join()
 preview = holder["p"]
-w = threading.Thread(target=lambda: [preview(Stroke.from_keys(k)) for k in (["S-"], ["S-", "T-"])])
+w = threading.Thread(target=lambda: [preview(k and Stroke.from_keys(k)) for k in (["S-"], ["S-", "T-"], None, ["K-"])])
 w.start(); w.join()
 QTimer.singleShot(300, app.quit); app.exec()
 print(calls)
-assert calls == [(["S-"], True), (["S-", "T-"], True)], calls
+assert calls == [
+    ("opacity", 1.0), (["S-"], True),
+    ("opacity", 1.0), (["S-", "T-"], True),
+    ("opacity", 0.5),                       # released: dimmed
+    ("opacity", 1.0), (["K-"], True),       # next press: full again
+], calls
+assert tool.windowOpacity() == 1.0
 print("ok qt preview")
