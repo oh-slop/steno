@@ -88,6 +88,8 @@ class GeorgiIncremental(GeminiPr):
                 continue
             elif is_final:
                 self._notify(actions)
+                if self._preview is not None:
+                    self._preview(None)  # released: dim the display
             elif self._preview is not None:
                 self._preview(Stroke.from_keys(actions))
 

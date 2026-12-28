@@ -68,7 +68,8 @@ def test_final_only_previews_partials():
     previews = []
     assert run_machine(S_T_ROLL, FINAL_ONLY, previews) == [["S-", "T-"]]
     # Partial chords go only to the preview; the final one only to the engine.
-    assert [p.steno_keys for p in previews] == [["S-"], ["S-", "T-"], ["S-", "T-"]]
+    # Then None on release, to dim the display.
+    assert [p and p.steno_keys for p in previews] == [["S-"], ["S-", "T-"], ["S-", "T-"], None]
 
 
 def test_incremental_has_no_preview():

@@ -25,7 +25,9 @@ In **Final only** mode, partial chords go straight to any open
 [SVG Layout Display](https://github.com/Kaoffie/plover_svg_layout_display)
 window, so it follows the keys as you press them. They never reach the
 engine, so the paper tape, stroke log and other plugins see only final
-strokes. Other display tools can be added to `DISPLAY_TOOLS` in
+strokes. When the chord is released the display dims to half opacity
+(`RELEASED_OPACITY`), and it returns to full on the next key press. Other
+display tools can be added to `DISPLAY_TOOLS` in
 `plover_georgi_incremental/preview.py`.
 
 ## Install
