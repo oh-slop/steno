@@ -8,12 +8,13 @@ no key changes it also sends a partial packet trimmed to the keys still
 held.
 
 Stock Plover translates every packet, so one chord gives several
-translations. This machine has two modes:
+translations. This machine sends Plover only the final packet, with PWR
+removed. Partial chords go instead to:
 
-- final only: translate only the final packet, with PWR removed.
-- full incremental: translate each partial chord as it changes, taking
-  back the previous partial translation with Plover's undo stroke first,
-  so the output always shows the chord currently held.
+- open stroke display tools, live (see preview.py), and
+- terminals connected to the preview socket, each served by its own
+  preview engine process that translates incrementally (see server.py
+  and preview_engine.py).
 """
 
 import binascii
@@ -23,10 +24,6 @@ from plover.machine.gemini_pr import BYTES_PER_STROKE, STENO_KEY_CHART, GeminiPr
 from plover.steno import Stroke
 
 FINAL_KEY = "pwr"
-
-FINAL_ONLY = "final only"
-FULL_INCREMENTAL = "full incremental"
-MODES = (FINAL_ONLY, FULL_INCREMENTAL)
 
 
 def decode_packet(packet):
@@ -49,28 +46,42 @@ def split_final(keys):
 
 
 class GeorgiIncremental(GeminiPr):
-    """Gemini PR for the Georgi's incremental firmware, with a mode switch."""
+    """Gemini PR for the Georgi's incremental firmware.
+
+    Plover gets final strokes only; partial chords go to the live display
+    and to preview terminals.
+    """
 
     # Use the system's Gemini PR keymap, so no keymap setup is needed.
     KEYMAP_MACHINE_TYPE = "Gemini PR"
 
     def __init__(self, params):
         params = dict(params)
-        mode = params.pop("mode", FINAL_ONLY)
+        params.pop("mode", None)  # Option of earlier versions.
         super().__init__(params)
-        self._mode = mode if mode in MODES else FINAL_ONLY
-        # Actions of the partial stroke currently in the output, if any.
-        self._shown = None
         # Shows partial chords in stroke display tools, bypassing the engine.
         from plover_georgi_incremental.preview import make_preview
 
         self._preview = make_preview()
+        self._server = None
 
-    @classmethod
-    def get_option_info(cls):
-        info = super().get_option_info()
-        info["mode"] = (FINAL_ONLY, str)
-        return info
+    def start_capture(self):
+        from plover_georgi_incremental.server import PreviewServer
+
+        if self._server is None:
+            self._server = PreviewServer()
+            try:
+                self._server.start()
+            except OSError:
+                log.warning("cannot open the Georgi preview socket", exc_info=True)
+                self._server = None
+        super().start_capture()
+
+    def stop_capture(self):
+        super().stop_capture()
+        if self._server is not None:
+            self._server.stop()
+            self._server = None
 
     def run(self):
         """Overrides base class run method. Do not call directly."""
@@ -82,40 +93,13 @@ class GeorgiIncremental(GeminiPr):
                 continue
             is_final, keys = split_final(keys)
             actions = self.keymap.keys_to_actions(keys)
-            if self._mode == FULL_INCREMENTAL:
-                self._incremental(actions, is_final)
-            elif not actions:
+            if self._server is not None:
+                self._server.send(actions, is_final)
+            if not actions:
                 continue
-            elif is_final:
+            if is_final:
                 self._notify(actions)
                 if self._preview is not None:
                     self._preview(None)  # released: dim the display
             elif self._preview is not None:
                 self._preview(Stroke.from_keys(actions))
-
-    def _incremental(self, actions, is_final):
-        if is_final:
-            if actions and actions != self._shown:
-                self._replace_shown(actions)
-            self._shown = None
-            return
-        if not actions or actions == self._shown:
-            return
-        if Stroke.from_keys(actions).is_correction:
-            # An undo stroke can't itself be taken back: take back what is
-            # shown and wait for the final packet before undoing anything.
-            if self._shown is not None:
-                self._notify(self._undo_actions())
-                self._shown = None
-            return
-        self._replace_shown(actions)
-        self._shown = actions
-
-    def _replace_shown(self, actions):
-        if self._shown is not None:
-            self._notify(self._undo_actions())
-        self._notify(actions)
-
-    @staticmethod
-    def _undo_actions():
-        return list(Stroke.UNDO_STROKE.keys())
