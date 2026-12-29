@@ -13,7 +13,8 @@ out the shortest change, so only the changed end of the text is erased
 
 It is kept apart from the main engine: its own translator, formatter and
 copies of the dictionaries, in its own process. Key combinations and
-Plover commands are dropped, nothing is logged to Plover's log, and the
+Plover commands are not run: they are shown as their raw dictionary text,
+such as {#Return} or {PLOVER:SUSPEND}. Nothing is logged to Plover's log, and the
 configuration is only read, never written. It reloads the system and
 dictionaries when plover.cfg or a dictionary file changes, and exits when
 the connection closes or stdin ends.
@@ -127,10 +128,10 @@ class TerminalOutput:
         self._wrap = max(MIN_WRAP, columns - 1)
 
     def send_key_combination(self, combination):
-        pass  # Shortcuts are disabled in the preview.
+        pass  # Shown as text instead: see show_commands_as_text.
 
     def send_engine_command(self, command):
-        pass  # Plover commands are disabled in the preview.
+        pass  # Shown as text instead: see show_commands_as_text.
 
     def reset(self):
         """Forget the lines written: backspacing stops at this point."""
@@ -142,6 +143,32 @@ class TerminalOutput:
         return self._lines[-1] == ""
 
 
+def show_commands_as_text():
+    """Make the formatter show key combos and commands as their raw text.
+
+    An atom such as {#Return} or {PLOVER:SUSPEND} is formatted as the
+    literal text "{#Return}" instead of an action, so it is never run, and
+    it is erased like any other text when its stroke is undone. This
+    changes Plover's formatter for this whole process: only for the
+    preview engine's own process.
+    """
+    from plover import formatting
+
+    original = formatting._atom_to_action
+    if getattr(original, "shows_commands_as_text", False):
+        return
+
+    def atom_to_action(atom, ctx):
+        action = original(atom, ctx)
+        if action.combo or action.command:
+            literal = atom.strip().replace("{", "\\{").replace("}", "\\}")
+            action = original(literal, ctx)
+        return action
+
+    atom_to_action.shows_commands_as_text = True
+    formatting._atom_to_action = atom_to_action
+
+
 class PreviewEngine:
     """Translates Georgi packets incrementally into a TerminalOutput."""
 
@@ -149,13 +176,16 @@ class PreviewEngine:
         from plover.formatting import Formatter
         from plover.translation import Translator
 
+        show_commands_as_text()
         self.output = TerminalOutput(write)
         self.formatter = Formatter()
         self.formatter.set_output(self.output)
         self.translator = Translator()
         self.translator.add_listener(self.formatter.format)
-        # Actions of the partial chord currently translated, if any.
+        # Actions of the partial chord currently translated, if any, and
+        # the translator's history from before it was.
         self._shown = None
+        self._before = None
 
     def configure(self, system_name, dictionaries, config):
         """Use `system_name` and `dictionaries`; `config` maps Plover options."""
@@ -173,30 +203,53 @@ class PreviewEngine:
         self.translator.clear_state()
         self.output.reset()
         self._shown = None
+        self._before = None
 
     def packet(self, keys, final):
         """Show the chord `keys`; `final` when all keys are released."""
         from plover.steno import Stroke
 
-        translate = self.translator.translate_stroke
-        undo = Stroke.UNDO_STROKE
-        if final:
-            if keys and keys != self._shown:
-                if self._shown is not None:
-                    translate(undo)
-                translate(Stroke.from_keys(keys))
-            self._shown = None
-        elif keys and keys != self._shown:
-            if self._shown is not None:
-                translate(undo)
-                self._shown = None
+        if keys != self._shown:
+            self._take_back()
+            if keys and final:
+                self.translator.translate_stroke(Stroke.from_keys(keys))
             # A partial undo stroke would undo real text: wait for the final.
-            if not Stroke.from_keys(keys).is_correction:
-                translate(Stroke.from_keys(keys))
+            elif keys and not Stroke.from_keys(keys).is_correction:
+                self._before = list(self.translator.get_state().translations)
+                self.translator.translate_stroke(Stroke.from_keys(keys))
                 self._shown = keys
-        # One flush per packet: the formatter sees the undo and the redo
-        # together, and only retypes what changed.
+        if final:
+            # What is shown is now the real stroke: keep it.
+            self._shown = None
+            self._before = None
+        # One flush per packet: the formatter sees the take-back and the new
+        # chord together, and only retypes what changed.
         self.translator.flush()
+
+    def _take_back(self):
+        """Put the translator back as it was before the partial chord.
+
+        Undoes the translations the chord added and redoes the ones it
+        replaced, as Plover's own undo does. Unlike translating the undo
+        stroke, this works whatever the system's undo stroke is (in Lapwing,
+        `*` is a word delete), and for chords that ran a macro.
+        """
+        if self._before is None:
+            return
+        before, self._before, self._shown = self._before, None, None
+        now = self.translator.get_state().translations
+        # The translator may have trimmed old history from the start since:
+        # line the two up at the first old translation still there. If none
+        # is, the chord replaced them all (the history is far longer than
+        # the chord can reach, so nothing was trimmed).
+        kept = {id(t) for t in now}
+        start = next((i for i, t in enumerate(before) if id(t) in kept), 0)
+        before = before[start:]
+        common = 0
+        while common < min(len(before), len(now)) and before[common] is now[common]:
+            common += 1
+        self.translator._undo(*now[common:])
+        self.translator._do(*before[common:])
 
 
 class ConfigWatcher:
