@@ -17,10 +17,12 @@ wrongly pressed keys get colours of their own; see hints.py.
 
 import re
 import sys
+from concurrent.futures import Future
 
 from plover import log
 
-from plover_georgi_incremental import hints
+from plover_georgi_incremental import hints, options
+from plover_georgi_incremental.hint_server import HintServer
 
 # Class name of each tool window to update, and the method taking a Stroke.
 DISPLAY_TOOLS = {
@@ -186,10 +188,21 @@ class KeyLooks:
     def release(self, keys):
         """The chord `keys` was released."""
         self.released = True
-        if hints.enabled(self._tool):
+        if options.enabled(self._tool, options.SHOW_HINTS):
             self.hints.release(keys)
         if self._groups is not None:
             self.update_groups(self._groups)
+
+    def set_hint(self, keys):
+        """Hint the chord `keys`, or nothing if None. False if hints are off."""
+        if not options.enabled(self._tool, options.SHOW_HINTS):
+            return False
+        self.hints.set(keys)
+        if self._groups is None:
+            self._tool.on_stroke(())  # nothing pressed since the window opened
+        else:
+            self.update_groups(self._groups)
+        return True
 
     def _pressed_groups(self, keys):
         """The groups the layout draws as pressed for a chord."""
@@ -220,7 +233,7 @@ class KeyLooks:
     def update_groups(self, group_ids):
         self._groups = list(group_ids)
         widget = self._widget
-        if not hints.enabled(self._tool):
+        if not options.enabled(self._tool, options.SHOW_HINTS):
             self.hints.clear()
         chosen = None if widget.is_invalid else self._choose_looks(self._groups)
         if not chosen or all(look is None for _, look in chosen):
@@ -298,6 +311,15 @@ def make_display_tools_toggle(main_window):
     return rewired
 
 
+def open_on_startup(main_window, names):
+    """Open the display tools among `names` whose settings ask for it."""
+    for name in names:
+        if name in main_window._active_dialogs:
+            continue
+        if options.saved(main_window._dialog_class[name], options.OPEN_ON_STARTUP):
+            main_window._activate_dialog(name)
+
+
 def find_main_window(widgets):
     for widget in widgets:
         if hasattr(widget, "_activate_dialog") and hasattr(widget, "_dialog_class"):
@@ -330,6 +352,15 @@ def show_in_tools(stroke, released, widgets):
                 getattr(widget, method)(stroke)
         except Exception:
             log.error("live preview failed in %s", type(widget).__name__, exc_info=True)
+
+
+def open_display_tools(widgets):
+    return [w for w in widgets if is_display_tool(w) and w.isVisible()]
+
+
+def set_hint_in_tools(keys, widgets):
+    """Hint a chord in the open display tools. False if none shows hints."""
+    return any([KeyLooks.of(tool).set_hint(keys) for tool in open_display_tools(widgets)])
 
 
 _gui_setup = None
@@ -369,17 +400,26 @@ def make_preview():
 
     class GuiSetup(QObject):
         """Once per Plover run, on the GUI thread: make the display tools'
-        menu items toggle them, and (on macOS) remove the display windows'
-        drop shadow as soon as they show."""
+        menu items toggle them, open those set to open on startup, and (on macOS) remove the display windows'
+        drop shadow as soon as they show. While one is open, run the hint
+        server."""
+
+        hint_server = None
 
         def event(self, event):
             if event.type() == install_type:
                 self.setup_toggle()
-                if sys.platform == "darwin":
-                    app.installEventFilter(self)
-                    for widget in QApplication.topLevelWidgets():
-                        if is_display_tool(widget) and widget.isVisible():
-                            self.remove_later(widget)
+                app.installEventFilter(self)
+                for widget in open_display_tools(QApplication.topLevelWidgets()):
+                    self.shown(widget)
+                return True
+            if event.type() == hint_type:
+                try:
+                    event.done.set_result(
+                        set_hint_in_tools(event.keys, QApplication.topLevelWidgets()))
+                except Exception as e:
+                    log.error("cannot show the hint", exc_info=True)
+                    event.done.set_exception(e)
                 return True
             return super().event(event)
 
@@ -390,14 +430,44 @@ def make_preview():
                     QTimer.singleShot(500, lambda: self.setup_toggle(tries - 1))
                 return
             try:
-                make_display_tools_toggle(main_window)
+                names = make_display_tools_toggle(main_window)
             except Exception:
                 log.error("cannot make the display tools toggle", exc_info=True)
+                return
+            try:
+                open_on_startup(main_window, names)
+            except Exception:
+                log.error("cannot open the display tools", exc_info=True)
 
         def eventFilter(self, watched, event):
             if event.type() == QEvent.Type.Show and is_display_tool(watched):
-                self.remove_later(watched)
+                self.shown(watched)
+            elif event.type() == QEvent.Type.Hide and is_display_tool(watched):
+                QTimer.singleShot(0, self.update_hint_server)
             return False
+
+        def shown(self, widget):
+            if sys.platform == "darwin":
+                self.remove_later(widget)
+            QTimer.singleShot(0, self.update_hint_server)
+
+        def update_hint_server(self):
+            """Run the hint server if, and only if, a display is open.
+
+            Called after the event: removing the shadow hides the window for
+            a moment, which shouldn't restart the server.
+            """
+            tools = open_display_tools(QApplication.topLevelWidgets())
+            for tool in tools:
+                KeyLooks.of(tool)  # follow its strokes from now on
+            if tools and self.hint_server is None:
+                try:
+                    self.hint_server = HintServer(post_hint)
+                except OSError:
+                    log.error("cannot start the hint server", exc_info=True)
+            elif not tools and self.hint_server is not None:
+                self.hint_server.stop()
+                self.hint_server = None
 
         def remove_later(self, widget):
             # Not from inside the Show event: recreating the window there
@@ -411,12 +481,25 @@ def make_preview():
 
             QTimer.singleShot(0, remove)
 
+    class HintEvent(QEvent):
+        def __init__(self, keys):
+            super().__init__(hint_type)
+            self.keys = keys
+            self.done = Future()
+
+    def post_hint(keys):
+        event = HintEvent(keys)
+        done = event.done
+        QCoreApplication.postEvent(_gui_setup, event)
+        return done
+
     receiver = LivePreview()
     receiver.moveToThread(app.thread())
     global _gui_setup
     if _gui_setup is None:
         # One per Plover run, however many times the machine is recreated.
         install_type = QEvent.Type(QEvent.registerEventType())
+        hint_type = QEvent.Type(QEvent.registerEventType())
         _gui_setup = GuiSetup()
         _gui_setup.moveToThread(app.thread())
         QCoreApplication.postEvent(_gui_setup, QEvent(install_type))

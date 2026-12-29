@@ -6,26 +6,18 @@ fill and outline; letters use the outline colour) made from the layout's
 own pressed colours: only the OKLCH hue changes, so lightness, saturation
 and the opacity of the fill stay those of the purples.
 
-The option to turn hints on is added to the display's own settings dialog.
+Hints are set over HTTP (see hint_server.py), and turned on in the display's own settings dialog; see options.py.
 """
 
 import math
 import re
-
-from plover import log
 
 # OKLCH hues, in degrees. The layout's purples are at about 307-314 and
 # pure red is at 29.
 HINT_HUE = 264  # blue
 ERR_HUE = 350  # redder purple
 
-# For testing: the chord to hint after each chord is released; None clears
-# the hint. Any other chord is a misstroke and leaves the hint as it is.
-TAL = frozenset(["T-", "A-", "-L"])
-PUG = frozenset(["P-", "-U", "-G"])
-STAR = frozenset(["*"])
-CLEAR = frozenset(["#"])
-NEXT_HINT = {TAL: PUG, PUG: TAL, STAR: CLEAR, CLEAR: None}
+CLEAR = frozenset(["#"])  # releasing this chord clears the hint
 
 
 class HintState:
@@ -38,13 +30,18 @@ class HintState:
         self.shown = None
         self.expected = None
 
+    def set(self, keys):
+        """Hint a chord, or nothing if None. The latest chord isn't rechecked."""
+        self.shown = frozenset(keys) if keys else None
+
     def press(self):
         self.expected = self.shown
 
     def release(self, keys):
-        """The chord `keys` was released: move on to the next hint."""
+        """The chord `keys` was released."""
         self.expected = self.shown
-        self.shown = NEXT_HINT.get(frozenset(keys), self.shown)
+        if frozenset(keys) == CLEAR:
+            self.shown = None
 
 
 # --- colours ----------------------------------------------------------------
@@ -102,41 +99,3 @@ def with_hue(colour, hue):
         x = 12.92 * x if x <= 0.0031308 else 1.055 * x ** (1 / 2.4) - 0.055
         out += "%02x" % round(x * 255)
     return out
-
-
-# --- the option in the display's settings (Cmd+S) ---------------------------
-
-OPTION = "georgi_hints"
-
-
-def add_option():
-    """Add "Show Hints" to the SVG Layout Display's settings dialog.
-
-    The display builds its dialog, and loads and saves its settings, from
-    these tables. This must run before the display window is created, or it
-    won't load the saved value.
-    """
-    try:
-        from plover_svg_layout_display import layout_config as lc
-    except ImportError:
-        return
-    try:
-        # Look everything up first: another version of the display may lack
-        # some of it, and must be left as it was, without the option.
-        items, types, names, order, config = (
-            lc.CONFIG_ITEMS, lc.CONFIG_TYPES, lc.CONFIG_NAMES,
-            lc.CONFIG_ORDER, lc.LayoutConfig)
-        if OPTION in items:
-            return
-        setattr(config, OPTION, False)  # for configs that already exist
-        types[OPTION] = bool
-        names[OPTION] = "Show Hints"
-        order.extend(["Training (Georgi Incremental)", OPTION])
-        items[OPTION] = False
-    except Exception:
-        log.warning("cannot add the hints option to the SVG Layout Display",
-                    exc_info=True)
-
-
-def enabled(tool):
-    return bool(getattr(getattr(tool, "config", None), OPTION, False))

@@ -8,17 +8,21 @@ import re
 import site
 import sys
 import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
 from types import SimpleNamespace
 
 site.addsitedir(os.path.expanduser(
     "~/Library/Application Support/plover/plugins/mac/lib/python/site-packages"))
 
-import plover_georgi_incremental  # adds the option, as when Plover starts
+import plover_georgi_incremental  # adds the options, as when Plover starts
 
 from PySide6.QtCore import QByteArray, QSettings
 from PySide6.QtGui import QColor, QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMainWindow
 
 # Keep away from Plover's own settings.
 QSettings.setDefaultFormat(QSettings.IniFormat)
@@ -37,8 +41,13 @@ system.setup("Lapwing")
 from plover_svg_layout_display.config_ui import ConfigUI
 from plover_svg_layout_display.layout_ui import SVGLayoutDisplayTool
 
-from plover_georgi_incremental.hints import ERR_HUE, HINT_HUE, OPTION, with_hue
-from plover_georgi_incremental.preview import show_in_tools
+from plover_georgi_incremental.hints import ERR_HUE, HINT_HUE, with_hue
+from plover_georgi_incremental.options import OPEN_ON_STARTUP, SHOW_HINTS
+from plover_georgi_incremental.preview import (
+    make_preview, open_on_startup, set_hint_in_tools, show_in_tools)
+from plover_georgi_incremental import hint_server, preview
+
+hint_server.PORT = 0  # any free one: Plover may be running
 
 LAYOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "svg_layouts", "lapwing", "lapwing_")
@@ -92,6 +101,10 @@ def release(steno):
     return before
 
 
+def set_hint(steno):
+    return set_hint_in_tools(steno and keys(steno).steno_keys, [tool])
+
+
 def picture(name):
     if pictures:
         r = QSvgRenderer(QByteArray(loaded[-1].encode()))
@@ -103,11 +116,11 @@ def picture(name):
         img.save(os.path.join(pictures, name + ".png"))
 
 
-def set_option(on):
+def set_option(on, option=SHOW_HINTS):
     """Tick the box in the display's settings dialog and accept it."""
     dialog = ConfigUI(tool.config.copy(), "Lapwing", tool)
-    assert dialog.fields[OPTION].isChecked() != on
-    dialog.fields[OPTION].setChecked(on)
+    assert dialog.fields[option].isChecked() != on
+    dialog.fields[option].setChecked(on)
     dialog.save_settings()
     tool.config = dialog.temp_config
     tool.reload_config()
@@ -120,11 +133,10 @@ assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "released")
 set_option(True)
 assert press("KAT") == dict.fromkeys(["lk", "la", "rt"], "pressed")  # no hint yet
 release("KAT")
-press("TAL")
-TAL_THEN_PUG = {**dict.fromkeys(["lt", "la", "rl"], "released"),
-                **dict.fromkeys(["lp", "ru", "rg"], "hint")}
-assert release("TAL") == TAL_THEN_PUG
-picture("1-released-TAL")
+assert set_hint("PUG")
+assert looks() == {**dict.fromkeys(["lk", "la", "rt"], "released"),
+                   **dict.fromkeys(["lp", "ru", "rg"], "hint")}
+picture("1-hint-after-KAT")
 assert press("PU") == {"lp": "pressed", "ru": "pressed", "rg": "hint"}
 assert press("PUGS") == {"lp": "pressed", "ru": "pressed", "rg": "pressed", "rs": "err"}
 assert press("PUS") == {"lp": "pressed", "ru": "pressed", "rg": "hint", "rs": "err"}
@@ -132,26 +144,119 @@ picture("2-pressing-PUS")
 # Keys hinted again but just released look released.
 assert release("PUS") == {"lp": "released", "ru": "released", "rg": "hint", "rs": "erred"}
 picture("3-released-PUS")
-press("PUG")
-assert release("PUG") == {**dict.fromkeys(["lp", "ru", "rg"], "released"),
-                          **dict.fromkeys(["lt", "la", "rl"], "hint")}
+set_hint("TAL")  # the wrong S stays marked
+assert looks() == {"lp": "released", "ru": "released", "rs": "erred",
+                   **dict.fromkeys(["lt", "la", "rl"], "hint")}
+press("TAL")
+assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "released")
+assert press("PU") == {**dict.fromkeys(["lp", "ru"], "err"),
+                       **dict.fromkeys(["lt", "la", "rl"], "hint")}
 assert press("#")["num"] == "pressed"
 assert release("#") == {"num": "released"}
 assert press("KAT") == dict.fromkeys(["lk", "la", "rt"], "pressed")
-
-press("*")
-assert release("*") == {"star": "released", "num": "hint"}
-assert press("#") == {"num": "pressed"}
-assert release("#") == {"num": "released"}
+release("KAT")
+set_hint("TAL")
+set_hint(None)
+assert looks() == dict.fromkeys(["lk", "la", "rt"], "released")
 
 # The option is saved with the display's settings, and loaded again.
 tool.save_state()
 again = SVGLayoutDisplayTool(engine)
-assert getattr(again.config, OPTION) is True
+assert getattr(again.config, SHOW_HINTS) is True
 
 # Turning it off drops the hint.
-release("TAL")
+set_hint("TAL")
 set_option(False)
 assert looks() == {}
+assert not set_hint("TAL")
 assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "released")
+
+
+class MainWindow(QMainWindow):
+    """Opens tools as Plover's main window does."""
+
+    def __init__(self):
+        super().__init__()
+        self._active_dialogs = {}
+        self._dialog_class = {"svgld": SVGLayoutDisplayTool}
+        self.menu = self.menuBar().addMenu("Tools")
+        self.action = self.menu.addAction(SVGLayoutDisplayTool.TITLE)
+        self.action.triggered.connect(lambda: self._activate_dialog("svgld"))
+
+    def _activate_dialog(self, name):
+        dialog = self._active_dialogs[name] = self._dialog_class[name](engine)
+        dialog.finished.connect(lambda: self._active_dialogs.pop(name))
+        dialog.showNormal()
+
+
+# Open on startup: off by default, then on once ticked and saved by closing.
+main_window = MainWindow()
+open_on_startup(main_window, ["svgld"])
+assert not main_window._active_dialogs
+set_option(True, OPEN_ON_STARTUP)
+tool.close()
+again.close()  # an older window: must not matter below
+tool.save_state()
+assert make_preview() is not None  # what the machine calls when Plover starts
+deadline = time.time() + 5
+while not main_window._active_dialogs and time.time() < deadline:
+    app.processEvents()
+opened = main_window._active_dialogs["svgld"]
+assert opened.isVisible()
+assert getattr(opened.config, OPEN_ON_STARTUP) is True
+assert opened.svg_widget.is_invalid is False  # the Lapwing layout is loaded
+
+
+def wait_for(condition):
+    deadline = time.time() + 5
+    while not condition():
+        assert time.time() < deadline
+        app.processEvents()
+
+
+def post(path, port):
+    """The HTTP status of a POST, sent from another thread as clients do."""
+    status = []
+
+    def send():
+        request = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), method="POST")
+        try:
+            status.append(urllib.request.urlopen(request, timeout=5).status)
+        except urllib.error.HTTPError as e:
+            status.append(e.code)
+        except urllib.error.URLError as e:
+            status.append(type(e.reason).__name__)
+
+    threading.Thread(target=send).start()
+    wait_for(lambda: status)
+    return status[0]
+
+
+# Hints over HTTP while the window is open.
+tool = opened
+setup = preview._gui_setup
+wait_for(lambda: setup.hint_server is not None)
+load = tool.svg_widget.load
+tool.svg_widget.load = lambda data: (loaded.append(bytes(data).decode()), load(data))
+port = setup.hint_server.port
+assert post("/hint?TPAO", port) == 409  # hints are off
+set_option(True)
+assert post("/hint?TPAO", port) == 204
+assert looks() == dict.fromkeys(["lt", "lp", "la", "lo"], "hint")
+assert post("/hint?hello", port) == 400
+assert post("/nothing", port) == 404
+assert looks() == dict.fromkeys(["lt", "lp", "la", "lo"], "hint")
+assert post("/hint?%23", port) == 204
+assert looks() == {"num": "hint"}
+assert post("/hint", port) == 204
+assert looks() == {}
+
+main_window.action.trigger()  # the menu item still closes it
+assert not main_window._active_dialogs
+wait_for(lambda: setup.hint_server is None)
+assert post("/hint?TPAO", port) == "ConnectionRefusedError"
+main_window.action.trigger()  # and opening it again listens again
+wait_for(lambda: setup.hint_server is not None)
+assert post("/hint?TPAO", setup.hint_server.port) == 204
+
 print("ok qt hints", BLUE, RED, with_hue("#e9d9f2", HINT_HUE), with_hue("#e9d9f2", ERR_HUE))

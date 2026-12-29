@@ -25,6 +25,9 @@ system.setup(DEFAULT_SYSTEM_NAME)
 from plover.steno import Stroke
 
 from plover_georgi_incremental.preview import make_preview
+from plover_georgi_incremental import hint_server
+
+hint_server.PORT = 0  # any free one: Plover may be running
 
 app = QApplication([])
 from plover_svg_layout_display.svg_widget import LayoutWidget
