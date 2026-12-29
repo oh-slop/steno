@@ -47,8 +47,10 @@ chord changes, erasing with terminal backspaces only the end of the text
 that changed (adding `-S` to `TEFT` types just `s`). Nothing is typed into
 other programs.
 
-- Shortcuts (`{#...}`) and Plover commands (`{PLOVER:...}`, system
-  switching) are dropped; Plover's log and config are only read.
+- Shortcuts and Plover commands are not run: they show as their raw
+  dictionary text, such as `{#Return}` or `{PLOVER:SUSPEND}`, and are erased
+  like other text when their stroke is undone or the chord changes. Plover's
+  log and config are only read.
 - It reloads when `plover.cfg` or a dictionary file changes, so it follows
   system switches and dictionary edits, and prints `[System name]` when the
   system changes.

@@ -14,6 +14,8 @@ import time
 from plover import system
 from plover.config import DEFAULT_SYSTEM_NAME
 from plover.machine.keymap import Keymap
+import site
+
 from plover.registry import registry
 from plover.steno_dictionary import StenoDictionary
 
@@ -25,6 +27,9 @@ from plover_georgi_incremental.preview_engine import (
 )
 from plover_georgi_incremental.server import PreviewServer
 
+# Plover's plugins, for the Lapwing system.
+site.addsitedir(os.path.expanduser(
+    "~/Library/Application Support/plover/plugins/mac/lib/python/site-packages"))
 registry.update()
 system.setup(DEFAULT_SYSTEM_NAME)
 
@@ -210,12 +215,66 @@ def test_preview_partial_undo_waits_for_final():
     assert screen.text == ""
 
 
-def test_preview_drops_commands_and_key_combos():
+def test_preview_shows_commands_and_key_combos_as_text():
     engine, screen = make_engine({("PHRO*F",): "{PLOVER:SUSPEND}",
-                                  ("R-R",): "{#Return}", ("KAT",): "cat"})
+                                  ("R-R",): "{#Return}", ("KAT",): "cat",
+                                  ("SP",): "{^ ^}", ("TK-LS",): "{#}"})
     for keys in (["P-", "H-", "R-", "O-", "*", "-F"], ["R-", "-R"], ["K-", "A-", "-T"]):
         engine.packet(keys, True)
-    assert screen.text == " cat"
+    assert screen.text == " {PLOVER:SUSPEND} {#Return} cat", repr(screen.text)
+    # Other metas still format as usual; an empty {#} shows nothing.
+    engine.packet(["S-", "P-"], True)
+    engine.packet(["T-", "K-", "-L", "-S"], True)
+    engine.packet(["K-", "A-", "-T"], True)
+    assert screen.text.endswith(" cat cat"), repr(screen.text)
+
+
+def test_preview_command_shown_in_a_partial_is_taken_back():
+    engine, screen = make_engine({("R-R",): "{#Return}", ("R-RS",): "rrs"})
+    engine.packet(["R-", "-R"], False)
+    assert screen.text == " {#Return}"
+    engine.packet(["R-", "-R", "-S"], False)
+    assert screen.text == " rrs", repr(screen.text)
+
+
+def test_preview_take_back_does_not_use_the_undo_stroke():
+    """In Lapwing `*` is a word delete, not undo: taking back must not type it."""
+    if "Lapwing" not in [p.name for p in registry.list_plugins("system")]:
+        print("skipped: Lapwing system not installed")
+        return
+    screen = Screen()
+    engine = PreviewEngine(screen.feed)
+    d = StenoDictionary()
+    d.update({("*",): "{#Alt_L(BackSpace)}{^}", ("SKWH",): "{^}  {^}",
+              ("SKWH*",): "{^}  {^}{-|}", ("KAT",): "cat"})
+    try:
+        engine.configure("Lapwing", [d], OPTIONS)
+        engine.packet(["K-", "A-", "-T"], True)
+        skwh = ["S-", "K-", "W-", "H-"]
+        for _ in range(4):
+            engine.packet(skwh, False)
+            engine.packet(skwh + ["*"], False)
+        engine.packet(skwh, False)
+        assert screen.text == " cat", repr(screen.text)
+        assert [t.english for t in engine.translator.get_state().translations] == [
+            "cat", "{^}  {^}"]
+        # Releasing everything without a final takes the chord back too.
+        engine.packet([], False)
+        assert [t.english for t in engine.translator.get_state().translations] == ["cat"]
+    finally:
+        system.setup(DEFAULT_SYSTEM_NAME)
+
+
+def test_preview_take_back_restores_replaced_translations():
+    engine, screen = make_engine()
+    engine.packet(["K-", "A-", "-T"], True)
+    for _ in range(3):  # HROG joins KAT into "catalog", then is taken back
+        engine.packet(["H-", "R-", "O-", "-G"], False)
+        engine.packet(["H-", "R-", "O-"], False)
+    assert [t.english for t in engine.translator.get_state().translations][0] == "cat"
+    engine.packet([], False)
+    assert screen.text == " cat", repr(screen.text)
+    assert [t.english for t in engine.translator.get_state().translations] == ["cat"]
 
 
 def test_terminal_backspace_across_line_break():
