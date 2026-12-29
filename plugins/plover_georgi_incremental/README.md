@@ -18,10 +18,16 @@ final strokes.
 
 Partial chords go straight to any open
 [SVG Layout Display](https://github.com/Kaoffie/plover_svg_layout_display)
-window, so it follows the keys as you press them. When the chord is released
-the display dims to half opacity (`RELEASED_OPACITY`), and it returns to full
-on the next key press. Other display tools can be added to `DISPLAY_TOOLS`
-in `plover_georgi_incremental/preview.py`.
+window, so it follows the keys as you press them. When the chord is
+released it keeps showing the stroke, with the pressed keys' outlines and
+letters faded three quarters of the way toward the faint unpressed outline (`RELEASED_FADE`);
+key fills and unpressed keys stay as they are. The next key press brings
+back full colour. Other display tools can be added to `DISPLAY_TOOLS` in
+`plover_georgi_incremental/preview.py`.
+
+On macOS it also turns off the display window's drop shadow as soon as the
+window opens: the shadow shows through the translucent unpressed keys and
+turns them grey.
 
 ### Preview terminal
 
