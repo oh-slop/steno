@@ -29,6 +29,9 @@ On macOS it also turns off the display window's drop shadow as soon as the
 window opens: the shadow shows through the translucent unpressed keys and
 turns them grey.
 
+The display's toolbar button and Tools menu item toggle it: they close the
+window when it is showing, since the frameless window has no close button.
+
 ### Preview terminal
 
 While the machine is connected it listens on a Unix socket,
