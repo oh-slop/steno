@@ -32,6 +32,10 @@ turns them grey.
 The display's toolbar button and Tools menu item toggle it: they close the
 window when it is showing, since the frameless window has no close button.
 
+To open the display whenever Plover starts, click it, press Cmd+S and tick
+**Open on Startup**. This needs Georgi Incremental to be the selected
+machine. The setting is saved when the display closes, or Plover quits.
+
 ### Training hints
 
 Click the display, press Cmd+S and tick **Show Hints**. The display then
@@ -48,11 +52,20 @@ changed (`HINT_HUE` and `ERR_HUE` in `hints.py`; the fades are in
 `preview.py`). Where sRGB can't show a colour that saturated, saturation is
 lowered to fit.
 
-For now the hints are a test pattern: releasing `TAL` hints `PUG`, releasing
-`PUG` hints `TAL`, releasing `*` hints `#`, and `#` clears the hint. Any other chord is a misstroke:
-the hint stays, though its keys that were just released keep the released
-look until the next press. With no hint showing, nothing is marked wrong, so stroke
-`TAL` to start.
+While the display is open, set the hint over HTTP. The port is "PLFR" on a
+phone keypad, and only programs on this computer can reach it:
+
+```bash
+curl -X POST 'http://localhost:7537/hint?TPAO'  # hint TPAO
+curl -X POST 'http://localhost:7537/hint'       # clear the hint
+```
+
+Write `#` as `%23`. The reply is 204 if the hint was set, 400 if it isn't a
+chord in the current system, and 409 if **Show Hints** is off.
+
+Stroking `#` clears the hint too. Any other chord, right or wrong, leaves it
+until the next request; keys that were just released keep the released look
+until the next press. With no hint showing, nothing is marked wrong.
 
 ### Preview terminal
 

@@ -20,16 +20,15 @@ from plover.registry import registry
 from plover.steno_dictionary import StenoDictionary
 
 from plover_georgi_incremental import GeorgiIncremental, decode_packet, split_final
+from plover_georgi_incremental.hint_server import parse_hint
 from plover_georgi_incremental.hints import (
     ERR_HUE,
     HINT_HUE,
-    PUG,
-    TAL,
     HintState,
-    add_option,
     _to_oklch,
     with_hue,
 )
+from plover_georgi_incremental.options import add_options
 from plover_georgi_incremental.preview_engine import (
     PreviewEngine,
     TerminalOutput,
@@ -181,23 +180,32 @@ def test_invalid_packet_is_skipped():
 
 # --- training hints --------------------------------------------------------
 
-def test_hint_order():
+def test_hint_state():
     state = HintState()
-    state.release(["S-", "T-"])  # a misstroke starts nothing
-    assert state.shown is None
-    state.release(["T-", "A-", "-L"])
-    assert (state.expected, state.shown) == (None, PUG)
+    state.release(["S-", "T-"])
+    assert (state.expected, state.shown) == (None, None)
+    state.set(["T-", "P-"])
+    assert (state.expected, state.shown) == (None, {"T-", "P-"})
     state.press()
-    state.release(["P-", "-U"])  # a misstroke keeps the hint
-    assert (state.expected, state.shown) == (PUG, PUG)
-    state.release(["P-", "-U", "-G"])
-    assert (state.expected, state.shown) == (PUG, TAL)
-    state.release(["#"])
-    assert (state.expected, state.shown) == (TAL, None)
-    state.release(["*"])
-    assert state.shown == {"#"}
+    state.release(["T-", "P-"])  # stays until the next request
+    assert (state.expected, state.shown) == ({"T-", "P-"}, {"T-", "P-"})
+    state.set(["#"])  # the released chord is still checked against the old hint
+    assert (state.expected, state.shown) == ({"T-", "P-"}, {"#"})
     state.release(["#"])
     assert state.shown is None
+
+
+def test_parse_hint():
+    assert parse_hint("") is None
+    assert parse_hint("TPAO") == ["T-", "P-", "A-", "O-"]
+    assert parse_hint("%23") == ["#"]
+    assert parse_hint("-T") == ["-T"]
+    for bad in ("hello", "TPAO/TPAO", "EA", "-", "T=1"):
+        try:
+            keys = parse_hint(bad)
+        except ValueError:
+            continue
+        raise AssertionError((bad, keys))
 
 
 def test_display_without_settings_tables_is_left_alone():
@@ -210,7 +218,7 @@ def test_display_without_settings_tables_is_left_alone():
     with mock.patch.dict(sys.modules, {
             "plover_svg_layout_display": package,
             "plover_svg_layout_display.layout_config": layout_config}):
-        add_option()  # logs a warning, but doesn't fail
+        add_options()  # logs a warning, but doesn't fail
     assert layout_config.CONFIG_ITEMS == {}
 
 

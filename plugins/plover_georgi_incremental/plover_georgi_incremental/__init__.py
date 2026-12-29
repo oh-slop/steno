@@ -23,11 +23,11 @@ from plover import log
 from plover.machine.gemini_pr import BYTES_PER_STROKE, STENO_KEY_CHART, GeminiPr
 from plover.steno import Stroke
 
-from plover_georgi_incremental.hints import add_option
+from plover_georgi_incremental.options import add_options
 
 # Plover imports machine plugins before it opens any window, so the display
-# finds the option when it loads its settings.
-add_option()
+# finds the options when it loads its settings.
+add_options()
 
 FINAL_KEY = "pwr"
 
