@@ -39,7 +39,7 @@ machine. The setting is saved when the display closes, or Plover quits.
 ### Training hints
 
 Click the display, press Cmd+S and tick **Show Hints**. The display then
-shows which chord to press next:
+shows which stroke to press next:
 
 | Keys | Colours | Outline and letter opacity |
 | --- | --- | --- |
@@ -57,15 +57,32 @@ phone keypad, and only programs on this computer can reach it:
 
 ```bash
 curl -X POST 'http://localhost:7537/hint?TPAO'  # hint TPAO
+curl -X POST 'http://localhost:7537/hint?TPAO/-T'  # hint TPAO, then -T
 curl -X POST 'http://localhost:7537/hint'       # clear the hint
 ```
 
-Write `#` as `%23`. The reply is 204 if the hint was set, 400 if it isn't a
+The outline is URL-decoded, so write `#` as `%23`; a space (`%20`) separates
+strokes too. The reply is 204 if the hint was set, 400 if a stroke isn't a
 chord in the current system, and 409 if **Show Hints** is off.
 
-Stroking `#` clears the hint too. Any other chord, right or wrong, leaves it
-until the next request; keys that were just released keep the released look
-until the next press. With no hint showing, nothing is marked wrong.
+The hint follows the strokes made since it was set, less those taken back
+with `*`. After a right stroke it moves to the outline's next one, and after
+the last it starts over. After a wrong stroke, first or later, it is `*`, once
+for each wrong stroke. Mistakes deleted some other way, such as with
+Backspace, still count until `*` or the next request.
+
+Stroking `#` clears the hint too. Keys that were just released keep the
+released look until the next press. With no hint showing, nothing is marked wrong.
+
+### Typey Type hints
+
+`typey-type-hints.user.js` is a userscript that sends the hint shown on
+[Typey Type](https://didoesdigital.com/typey-type) to the display, in lessons
+and games, and clears it when the page hides it. Install it in a userscript
+manager such as Tampermonkey or Violentmonkey, and tick **Show Hints**.
+
+If Typey Type reveals a hint only after a misstroke, that stroke came before
+the hint, so the display starts at the first stroke rather than at `*`.
 
 ### Preview terminal
 

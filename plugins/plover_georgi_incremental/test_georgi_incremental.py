@@ -184,28 +184,57 @@ def test_hint_state():
     state = HintState()
     state.release(["S-", "T-"])
     assert (state.expected, state.shown) == (None, None)
-    state.set(["T-", "P-"])
+    state.set([["T-", "P-"]])
     assert (state.expected, state.shown) == (None, {"T-", "P-"})
     state.press()
     state.release(["T-", "P-"])  # stays until the next request
     assert (state.expected, state.shown) == ({"T-", "P-"}, {"T-", "P-"})
-    state.set(["#"])  # the released chord is still checked against the old hint
+    state.set([["#"]])  # the released chord is still checked against the old hint
     assert (state.expected, state.shown) == ({"T-", "P-"}, {"#"})
     state.release(["#"])
     assert state.shown is None
 
 
+def test_hint_outline():
+    state = HintState()
+
+    def after(*chords):
+        """The hint after each chord, in an outline of A-, O- and -E."""
+        state.set([["A-"], ["O-"], ["-E"]])
+        shown = []
+        for chord in chords:
+            state.release([chord])
+            shown.append("".join(state.shown or ["none"]))
+        return shown
+
+    assert after("A-", "O-", "-E", "A-") == ["O-", "-E", "A-", "O-"]
+    assert after("S-", "*", "A-") == ["*", "A-", "O-"]  # wrong first stroke
+    assert after("A-", "S-", "*", "O-") == ["O-", "*", "O-", "-E"]  # or second
+    assert after("S-", "A-", "*", "*") == ["*", "*", "*", "A-"]
+    assert after("A-", "O-", "*", "*", "*") == ["O-", "-E", "O-", "A-", "A-"]
+    assert after("A-", "S-", "#", "A-") == ["O-", "*", "none", "none"]
+    # Setting a hint starts afresh; a * in the outline is a stroke like others.
+    state.set([["A-"]])
+    state.release(["S-"])
+    state.set([["*"], ["O-"]])
+    assert state.shown == {"*"}
+    state.release(["*"])
+    assert state.shown == {"O-"}
+
+
 def test_parse_hint():
     assert parse_hint("") is None
-    assert parse_hint("TPAO") == ["T-", "P-", "A-", "O-"]
-    assert parse_hint("%23") == ["#"]
-    assert parse_hint("-T") == ["-T"]
-    for bad in ("hello", "TPAO/TPAO", "EA", "-", "T=1"):
+    assert parse_hint("TPAO") == [["T-", "P-", "A-", "O-"]]
+    assert parse_hint("%23") == [["#"]]
+    assert parse_hint("-T") == [["-T"]]
+    for query in ("TPAO/-T", "TPAO%2F-T", "TPAO%20-T"):
+        assert parse_hint(query) == [["T-", "P-", "A-", "O-"], ["-T"]], query
+    for bad in ("hello", "EA", "-", "T=1", "/", "TPAO/", "TPAO//-T", "TPAO/hello"):
         try:
-            keys = parse_hint(bad)
+            outline = parse_hint(bad)
         except ValueError:
             continue
-        raise AssertionError((bad, keys))
+        raise AssertionError((bad, outline))
 
 
 def test_display_without_settings_tables_is_left_alone():
