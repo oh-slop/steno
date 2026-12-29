@@ -102,7 +102,7 @@ def release(steno):
 
 
 def set_hint(steno):
-    return set_hint_in_tools(steno and keys(steno).steno_keys, [tool])
+    return set_hint_in_tools(steno and [keys(s).steno_keys for s in steno.split("/")], [tool])
 
 
 def picture(name):
@@ -142,8 +142,19 @@ assert press("PUGS") == {"lp": "pressed", "ru": "pressed", "rg": "pressed", "rs"
 assert press("PUS") == {"lp": "pressed", "ru": "pressed", "rg": "hint", "rs": "err"}
 picture("2-pressing-PUS")
 # Keys hinted again but just released look released.
-assert release("PUS") == {"lp": "released", "ru": "released", "rg": "hint", "rs": "erred"}
+# Undoing the wrong chord is due before the right one.
+def star(look):
+    return dict.fromkeys(system_star, look)
+
+
+system_star = [i for i in tool.convert_stroke(("*",), "") if not i.endswith("_n")]
+assert system_star
+assert release("PUS") == {"lp": "released", "ru": "released", "rs": "erred", **star("hint")}
 picture("3-released-PUS")
+assert press("*") == star("pressed")
+assert release("*") == {**star("released"), **dict.fromkeys(["lp", "ru", "rg"], "hint")}
+press("PUS")
+release("PUS")
 set_hint("TAL")  # the wrong S stays marked
 assert looks() == {"lp": "released", "ru": "released", "rs": "erred",
                    **dict.fromkeys(["lt", "la", "rl"], "hint")}
@@ -151,6 +162,12 @@ press("TAL")
 assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "released")
 assert press("PU") == {**dict.fromkeys(["lp", "ru"], "err"),
                        **dict.fromkeys(["lt", "la", "rl"], "hint")}
+release("PU")
+set_hint("TAL/PUG")  # one stroke after another
+press("TAL")
+assert release("TAL") == {**dict.fromkeys(["lt", "la", "rl"], "released"),
+                          **dict.fromkeys(["lp", "ru", "rg"], "hint")}
+assert press("PUG") == dict.fromkeys(["lp", "ru", "rg"], "pressed")
 assert press("#")["num"] == "pressed"
 assert release("#") == {"num": "released"}
 assert press("KAT") == dict.fromkeys(["lk", "la", "rt"], "pressed")
@@ -248,6 +265,8 @@ assert post("/nothing", port) == 404
 assert looks() == dict.fromkeys(["lt", "lp", "la", "lo"], "hint")
 assert post("/hint?%23", port) == 204
 assert looks() == {"num": "hint"}
+assert post("/hint?PUG%2FTAL", port) == 204
+assert looks() == dict.fromkeys(["lp", "ru", "rg"], "hint")
 assert post("/hint", port) == 204
 assert looks() == {}
 

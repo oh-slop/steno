@@ -1,12 +1,14 @@
 """Local HTTP server that sets the training hint.
 
-    POST /hint?TPAO   hint a chord, in steno order; write # as %23
-    POST /hint        clear the hint
+    POST /hint?TPAO     hint a chord, in steno order; write # as %23
+    POST /hint?TPAO/-T  hint an outline, one stroke after another
+    POST /hint          clear the hint
 
 It listens on this computer only, while a stroke display is open.
 """
 
 import concurrent.futures
+import re
 import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -20,17 +22,18 @@ GUI_TIMEOUT = 2  # seconds
 
 
 def parse_hint(query):
-    """The keys of the chord in a query string, or None if it is empty.
+    """The outline in a query string as a list of chords, or None if empty.
 
-    Raises ValueError if it isn't one chord in the current system.
+    The query is URL-decoded; / or white space separates strokes. Raises
+    ValueError if one isn't a chord in the current system.
     """
-    steno = unquote(query)
+    steno = unquote(query).strip()
     if not steno:
         return None
-    keys = Stroke.from_steno(steno).steno_keys
-    if not keys:
-        raise ValueError("no keys in %r" % steno)
-    return keys
+    outline = [Stroke.from_steno(s).steno_keys for s in re.split(r"/|\s+", steno)]
+    if not all(outline):
+        raise ValueError("empty stroke in %r" % steno)
+    return outline
 
 
 class _Server(ThreadingHTTPServer):
@@ -45,7 +48,7 @@ class _Server(ThreadingHTTPServer):
 class HintServer:
     """Serves until stopped.
 
-    `set_hint(keys or None)` is called on a server thread and returns a
+    `set_hint(outline or None)` is called on a server thread and returns a
     Future of whether a display is showing hints.
     """
 
@@ -58,11 +61,11 @@ class HintServer:
                 if url.path != "/hint":
                     return self.reply(404, "not found: try /hint?TPAO")
                 try:
-                    keys = parse_hint(url.query)
+                    outline = parse_hint(url.query)
                 except ValueError as e:
-                    return self.reply(400, "not a chord: %s" % e)
+                    return self.reply(400, "not an outline: %s" % e)
                 try:
-                    shown = set_hint(keys).result(GUI_TIMEOUT)
+                    shown = set_hint(outline).result(GUI_TIMEOUT)
                 except concurrent.futures.TimeoutError:
                     return self.reply(503, "Plover is busy")
                 if not shown:

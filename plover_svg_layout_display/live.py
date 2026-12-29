@@ -193,11 +193,14 @@ class KeyLooks:
         if self._groups is not None:
             self.update_groups(self._groups)
 
-    def set_hint(self, keys):
-        """Hint the chord `keys`, or nothing if None. False if hints are off."""
+    def set_hint(self, outline):
+        """Hint an outline, a list of chords, or nothing if None.
+
+        False if hints are off.
+        """
         if not options.enabled(self._tool, options.SHOW_HINTS):
             return False
-        self.hints.set(keys)
+        self.hints.set(outline)
         if self._groups is None:
             self._tool.on_stroke(())  # nothing pressed since the window opened
         else:
@@ -358,9 +361,9 @@ def open_display_tools(widgets):
     return [w for w in widgets if is_display_tool(w) and w.isVisible()]
 
 
-def set_hint_in_tools(keys, widgets):
-    """Hint a chord in the open display tools. False if none shows hints."""
-    return any([KeyLooks.of(tool).set_hint(keys) for tool in open_display_tools(widgets)])
+def set_hint_in_tools(outline, widgets):
+    """Hint an outline in the open display tools. False if none shows hints."""
+    return any([KeyLooks.of(tool).set_hint(outline) for tool in open_display_tools(widgets)])
 
 
 _gui_setup = None
@@ -416,7 +419,7 @@ def make_preview():
             if event.type() == hint_type:
                 try:
                     event.done.set_result(
-                        set_hint_in_tools(event.keys, QApplication.topLevelWidgets()))
+                        set_hint_in_tools(event.outline, QApplication.topLevelWidgets()))
                 except Exception as e:
                     log.error("cannot show the hint", exc_info=True)
                     event.done.set_exception(e)
@@ -482,13 +485,13 @@ def make_preview():
             QTimer.singleShot(0, remove)
 
     class HintEvent(QEvent):
-        def __init__(self, keys):
+        def __init__(self, outline):
             super().__init__(hint_type)
-            self.keys = keys
+            self.outline = outline
             self.done = Future()
 
-    def post_hint(keys):
-        event = HintEvent(keys)
+    def post_hint(outline):
+        event = HintEvent(outline)
         done = event.done
         QCoreApplication.postEvent(_gui_setup, event)
         return done

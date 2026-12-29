@@ -18,30 +18,59 @@ HINT_HUE = 264  # blue
 ERR_HUE = 350  # redder purple
 
 CLEAR = frozenset(["#"])  # releasing this chord clears the hint
+UNDO = frozenset(["*"])  # takes back the stroke before it
 
 
 class HintState:
-    """The chord hinted now, and the one the latest chord is checked against."""
+    """The outline hinted now, and how far into it the strokes since are.
+
+    Those strokes, less the ones taken back with *, are some right strokes
+    and then some wrong ones. The hint is the stroke that is due: * while
+    wrong ones are left, else the outline's next. A finished outline is
+    hinted again from its start, until another is set.
+    """
 
     def __init__(self):
         self.clear()
 
     def clear(self):
-        self.shown = None
-        self.expected = None
+        self.set(None)
+        self.expected = None  # what the latest chord is checked against
 
-    def set(self, keys):
-        """Hint a chord, or nothing if None. The latest chord isn't rechecked."""
-        self.shown = frozenset(keys) if keys else None
+    def set(self, outline):
+        """Hint an outline, a list of chords, or nothing if None.
+
+        The latest chord isn't rechecked.
+        """
+        self._outline = [frozenset(keys) for keys in outline or ()]
+        self._right = self._wrong = 0
+
+    @property
+    def shown(self):
+        """The chord hinted now, or None."""
+        if not self._outline:
+            return None
+        if self._wrong:
+            return UNDO
+        return self._outline[self._right % len(self._outline)]
 
     def press(self):
         self.expected = self.shown
 
     def release(self, keys):
         """The chord `keys` was released."""
+        keys = frozenset(keys)
         self.expected = self.shown
-        if frozenset(keys) == CLEAR:
-            self.shown = None
+        if keys == CLEAR:
+            self.set(None)
+        elif self._wrong:
+            self._wrong += -1 if keys == UNDO else 1
+        elif keys == self.expected:
+            self._right += 1
+        elif keys == UNDO:
+            self._right = max(0, self._right - 1)
+        else:
+            self._wrong = 1
 
 
 # --- colours ----------------------------------------------------------------
