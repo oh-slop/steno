@@ -23,6 +23,12 @@ from plover import log
 from plover.machine.gemini_pr import BYTES_PER_STROKE, STENO_KEY_CHART, GeminiPr
 from plover.steno import Stroke
 
+from plover_georgi_incremental.hints import add_option
+
+# Plover imports machine plugins before it opens any window, so the display
+# finds the option when it loads its settings.
+add_option()
+
 FINAL_KEY = "pwr"
 
 
@@ -100,6 +106,7 @@ class GeorgiIncremental(GeminiPr):
             if is_final:
                 self._notify(actions)
                 if self._preview is not None:
-                    self._preview(None)  # released: dim the display
+                    # Dims the display and moves on to the next hint.
+                    self._preview(Stroke.from_keys(actions), released=True)
             elif self._preview is not None:
                 self._preview(Stroke.from_keys(actions))

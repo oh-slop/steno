@@ -32,6 +32,28 @@ turns them grey.
 The display's toolbar button and Tools menu item toggle it: they close the
 window when it is showing, since the frameless window has no close button.
 
+### Training hints
+
+Click the display, press Cmd+S and tick **Show Hints**. The display then
+shows which chord to press next:
+
+| Keys | Colours | Outline and letter opacity |
+| --- | --- | --- |
+| hint: to press next | blue | 30%, with the fill at 25% |
+| err: pressed, but not in the hint | reddish purple | 80% |
+| erred: the same, once released | reddish purple | 40% |
+
+Fills and outlines are the layout's pressed colours with only the OKLCH hue
+changed (`HINT_HUE` and `ERR_HUE` in `hints.py`; the fades are in
+`preview.py`). Where sRGB can't show a colour that saturated, saturation is
+lowered to fit.
+
+For now the hints are a test pattern: releasing `TAL` hints `PUG`, releasing
+`PUG` hints `TAL`, releasing `*` hints `#`, and `#` clears the hint. Any other chord is a misstroke:
+the hint stays, though its keys that were just released keep the released
+look until the next press. With no hint showing, nothing is marked wrong, so stroke
+`TAL` to start.
+
 ### Preview terminal
 
 While the machine is connected it listens on a Unix socket,

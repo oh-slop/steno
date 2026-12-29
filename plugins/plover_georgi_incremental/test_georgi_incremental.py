@@ -20,6 +20,16 @@ from plover.registry import registry
 from plover.steno_dictionary import StenoDictionary
 
 from plover_georgi_incremental import GeorgiIncremental, decode_packet, split_final
+from plover_georgi_incremental.hints import (
+    ERR_HUE,
+    HINT_HUE,
+    PUG,
+    TAL,
+    HintState,
+    add_option,
+    _to_oklch,
+    with_hue,
+)
 from plover_georgi_incremental.preview_engine import (
     PreviewEngine,
     TerminalOutput,
@@ -61,7 +71,8 @@ def run_machine(hex_packets):
     machine.set_keymap(keymap)
     strokes, previews, server = [], [], FakeServer()
     machine.add_stroke_callback(strokes.append)
-    machine._preview = previews.append
+    machine._preview = lambda stroke, released=False: previews.append(
+        (stroke.steno_keys, released))
     machine._server = server
     machine._ready = lambda: None
     machine._iter_packets = lambda size: iter(bytes.fromhex(p) for p in hex_packets)
@@ -149,7 +160,8 @@ def test_plover_gets_final_strokes_only():
 
 def test_display_gets_partials_then_release():
     _, previews, _ = run_machine(S_T_ROLL)
-    assert [p and p.steno_keys for p in previews] == [["S-"], ["S-", "T-"], ["S-", "T-"], None]
+    assert previews == [(["S-"], False), (["S-", "T-"], False),
+                        (["S-", "T-"], False), (["S-", "T-"], True)]
 
 
 def test_socket_gets_every_packet():
@@ -165,6 +177,55 @@ def test_old_mode_option_is_ignored():
 
 def test_invalid_packet_is_skipped():
     assert run_machine(["000008400000"] + ASTERISK)[0] == [["*"]]
+
+
+# --- training hints --------------------------------------------------------
+
+def test_hint_order():
+    state = HintState()
+    state.release(["S-", "T-"])  # a misstroke starts nothing
+    assert state.shown is None
+    state.release(["T-", "A-", "-L"])
+    assert (state.expected, state.shown) == (None, PUG)
+    state.press()
+    state.release(["P-", "-U"])  # a misstroke keeps the hint
+    assert (state.expected, state.shown) == (PUG, PUG)
+    state.release(["P-", "-U", "-G"])
+    assert (state.expected, state.shown) == (PUG, TAL)
+    state.release(["#"])
+    assert (state.expected, state.shown) == (TAL, None)
+    state.release(["*"])
+    assert state.shown == {"#"}
+    state.release(["#"])
+    assert state.shown is None
+
+
+def test_display_without_settings_tables_is_left_alone():
+    from types import ModuleType
+    from unittest import mock
+
+    package, layout_config = ModuleType("d"), ModuleType("d.layout_config")
+    layout_config.CONFIG_ITEMS = {}
+    package.layout_config = layout_config
+    with mock.patch.dict(sys.modules, {
+            "plover_svg_layout_display": package,
+            "plover_svg_layout_display.layout_config": layout_config}):
+        add_option()  # logs a warning, but doesn't fail
+    assert layout_config.CONFIG_ITEMS == {}
+
+
+def test_hues_keep_lightness_and_chroma():
+    for purple in ("#7109aa", "#e9d9f2"):
+        light, chroma, _ = _to_oklch(purple)
+        for hue in (HINT_HUE, ERR_HUE):
+            l2, c2, h2 = _to_oklch(with_hue(purple, hue))
+            assert abs(l2 - light) < 0.01, (purple, hue)
+            assert abs((h2 - hue + 180) % 360 - 180) < 3, (purple, hue, h2)
+            assert c2 < chroma + 0.005, (purple, hue)
+            # The outline's chroma is out of sRGB's reach at the err hue.
+            if (purple, hue) != ("#7109aa", ERR_HUE):
+                assert abs(c2 - chroma) < 0.005, (purple, hue)
+    assert with_hue("none", HINT_HUE) == "none"
 
 
 # --- preview engine --------------------------------------------------------
