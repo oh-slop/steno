@@ -180,6 +180,51 @@ def remove_drop_shadow(widget):
     widget.show()
 
 
+def toggle_dialog(main_window, name):
+    """Close Plover's tool `name` if it is showing, else open it."""
+    dialog = main_window._active_dialogs.get(name)
+    if dialog is not None and dialog.isVisible():
+        dialog.close()  # Saves its state; Plover then forgets the window.
+    else:
+        main_window._activate_dialog(name)
+
+
+def make_display_tools_toggle(main_window):
+    """Make the display tools' menu items (and toolbar buttons) toggle them.
+
+    Plover's tool actions only open or raise a tool window; a frameless
+    display has no other way to close. Returns the tool names rewired.
+    """
+    from PySide6.QtWidgets import QMenu
+
+    rewired = []
+    for name, tool in getattr(main_window, "_dialog_class", {}).items():
+        if not isinstance(tool, type) or tool.__name__ not in DISPLAY_TOOLS:
+            continue
+        # The Tools menu item; its toolbar button just triggers it. The
+        # toolbar's show/hide menu has same-named checkable items: skip those.
+        actions = [
+            action
+            for menu in main_window.findChildren(QMenu)
+            for action in menu.actions()
+            if action.text() == tool.TITLE and not action.isCheckable()
+        ]
+        for action in actions:
+            action.triggered.disconnect()
+            action.triggered.connect(
+                lambda checked=False, name=name: toggle_dialog(main_window, name))
+        if actions:
+            rewired.append(name)
+    return rewired
+
+
+def find_main_window(widgets):
+    for widget in widgets:
+        if hasattr(widget, "_activate_dialog") and hasattr(widget, "_dialog_class"):
+            return widget
+    return None
+
+
 def is_display_tool(widget):
     return type(widget).__name__ in DISPLAY_TOOLS
 
@@ -205,7 +250,7 @@ def show_in_tools(stroke, widgets):
             log.error("live preview failed in %s", type(widget).__name__, exc_info=True)
 
 
-_shadow_remover = None
+_gui_setup = None
 
 
 def make_preview():
@@ -238,17 +283,32 @@ def make_preview():
                 return True
             return super().event(event)
 
-    class ShadowRemover(QObject):
-        """Removes the drop shadow of display tools as soon as they show."""
+    class GuiSetup(QObject):
+        """Once per Plover run, on the GUI thread: make the display tools'
+        menu items toggle them, and (on macOS) remove the display windows'
+        drop shadow as soon as they show."""
 
         def event(self, event):
             if event.type() == install_type:
-                app.installEventFilter(self)
-                for widget in QApplication.topLevelWidgets():
-                    if is_display_tool(widget) and widget.isVisible():
-                        self.remove_later(widget)
+                self.setup_toggle()
+                if sys.platform == "darwin":
+                    app.installEventFilter(self)
+                    for widget in QApplication.topLevelWidgets():
+                        if is_display_tool(widget) and widget.isVisible():
+                            self.remove_later(widget)
                 return True
             return super().event(event)
+
+        def setup_toggle(self, tries=20):
+            main_window = find_main_window(QApplication.topLevelWidgets())
+            if main_window is None:
+                if tries:  # The main window may not be up yet.
+                    QTimer.singleShot(500, lambda: self.setup_toggle(tries - 1))
+                return
+            try:
+                make_display_tools_toggle(main_window)
+            except Exception:
+                log.error("cannot make the display tools toggle", exc_info=True)
 
         def eventFilter(self, watched, event):
             if event.type() == QEvent.Type.Show and is_display_tool(watched):
@@ -269,14 +329,13 @@ def make_preview():
 
     receiver = LivePreview()
     receiver.moveToThread(app.thread())
-    global _shadow_remover
-    if sys.platform == "darwin" and _shadow_remover is None:
+    global _gui_setup
+    if _gui_setup is None:
         # One per Plover run, however many times the machine is recreated.
         install_type = QEvent.Type(QEvent.registerEventType())
-        _shadow_remover = ShadowRemover()
-        _shadow_remover.moveToThread(app.thread())
-        QCoreApplication.postEvent(_shadow_remover, QEvent(install_type))
-
+        _gui_setup = GuiSetup()
+        _gui_setup.moveToThread(app.thread())
+        QCoreApplication.postEvent(_gui_setup, QEvent(install_type))
 
     def show(stroke):
         QCoreApplication.postEvent(receiver, StrokeEvent(stroke))
