@@ -10,12 +10,17 @@ final stroke with its pressed keys dimmed: their outlines and letters
 fade RELEASED_FADE of the way toward the look of unpressed keys, and the
 key fill stays. The next partial chord brings back full colour, so bright
 keys mean keys are down.
+
+With hints turned on in the display's settings, the keys to press next and
+wrongly pressed keys get colours of their own; see hints.py.
 """
 
 import re
 import sys
 
 from plover import log
+
+from plover_georgi_incremental import hints
 
 # Class name of each tool window to update, and the method taking a Stroke.
 DISPLAY_TOOLS = {
@@ -25,6 +30,14 @@ DISPLAY_TOOLS = {
 # How far released keys' outlines and letters fade toward unpressed keys:
 # 0 keeps them as pressed, 1 makes them as faint as unpressed outlines.
 RELEASED_FADE = 0.75
+
+# The same for hinted keys and for wrong keys, while pressed and once
+# released. With unpressed outlines at 20%, 0.875 gives 30% opacity, 0.25
+# gives 80% and 0.75 gives 40%.
+HINT_FADE = 0.875
+HINT_FILL_OPACITY = 0.25  # the other looks keep the pressed fill
+ERR_FADE = 0.25
+ERRED_FADE = RELEASED_FADE
 
 UNPRESSED_SUFFIX = "_n"  # SVG Layout Display's id for a key's unpressed look
 
@@ -67,12 +80,12 @@ def _unpressed_look(unpressed):
     return None, 1.0
 
 
-def dim_group(pressed_svg, unpressed_svg, fade=RELEASED_FADE):
+def dim_group(pressed_svg, unpressed_svg, fade=RELEASED_FADE, fill_opacity=None):
     """Return a pressed key's SVG group with outline and letters faded.
 
     Outlines (strokes) and letters (anything filled with the outline
     colour) move `fade` of the way from their opacity to the unpressed
-    outline's; other fills are left alone.
+    outline's; other fills get `fill_opacity`, or are left alone if None.
     """
     import lxml.etree as ET
 
@@ -82,7 +95,7 @@ def dim_group(pressed_svg, unpressed_svg, fade=RELEASED_FADE):
         return pressed_svg
 
     def faded(opacity):
-        return "%.3g" % (opacity + (target - opacity) * fade)
+        return "%.3g" % max(0, opacity + (target - opacity) * fade)
 
     for element in pressed.iter():
         if not isinstance(element.tag, str):
@@ -93,69 +106,136 @@ def dim_group(pressed_svg, unpressed_svg, fade=RELEASED_FADE):
         fill = _get(element, "fill")
         if fill and fill.lower() == colour:
             _set(element, "fill-opacity", faded(_opacity(element, "fill-opacity")))
+        elif fill and fill != "none" and fill_opacity is not None:
+            _set(element, "fill-opacity", "%.3g" % fill_opacity)
     return ET.tostring(pressed).decode()
 
 
-def dimmed_groups(group_svgs):
-    """Dimmed SVG of every key group in `group_svgs` that has an unpressed look."""
-    dimmed = {}
+def recolour_group(svg, hue):
+    """Return a key's SVG group with every colour turned to an OKLCH hue."""
+    import lxml.etree as ET
+
+    root = ET.fromstring(svg)
+    for element in root.iter():
+        if not isinstance(element.tag, str):
+            continue  # comments
+        for name in ("fill", "stroke"):
+            colour = _get(element, name)
+            if colour:
+                _set(element, name, hints.with_hue(colour, hue))
+    return ET.tostring(root).decode()
+
+
+# Looks of a key besides the layout's own: (fade, fill opacity or None to
+# keep, OKLCH hue or None to keep).
+LOOKS = {
+    "released": (RELEASED_FADE, None, None),
+    "hint": (HINT_FADE, HINT_FILL_OPACITY, hints.HINT_HUE),
+    "err": (ERR_FADE, None, hints.ERR_HUE),
+    "erred": (ERRED_FADE, None, hints.ERR_HUE),
+}
+
+
+def styled_groups(group_svgs, look):
+    """SVG in `look` of every key group that has an unpressed look."""
+    fade, fill_opacity, hue = LOOKS[look]
+    styled = {}
     for gid, svg in group_svgs.items():
         unpressed = group_svgs.get(gid + UNPRESSED_SUFFIX)
         if unpressed is None:
             continue
         try:
-            dimmed[gid] = dim_group(svg, unpressed)
+            svg = dim_group(svg, unpressed, fade, fill_opacity)
+            styled[gid] = svg if hue is None else recolour_group(svg, hue)
         except Exception:
-            log.debug("cannot dim SVG group %s", gid, exc_info=True)
-    return dimmed
+            log.debug("cannot draw SVG group %s as %s", gid, look, exc_info=True)
+    return styled
 
 
 # --- SVG Layout Display -------------------------------------------------------
 
-class ReleasedLook:
-    """Draws an SVG Layout Display's keys dimmed while the chord is released.
+class KeyLooks:
+    """Draws an SVG Layout Display's released, hinted and wrong keys.
 
     Wraps the layout widget's update_groups, so the final stroke the engine
-    sends after the release is drawn dimmed too, whichever arrives first.
+    sends after the release is drawn the same way, whichever arrives first.
     """
 
-    def __init__(self, svg_widget):
-        self._widget = svg_widget
-        self._update_groups = svg_widget.update_groups
+    def __init__(self, tool):
+        self._tool = tool
+        self._widget = tool.svg_widget
+        self._update_groups = self._widget.update_groups
         self._groups = None
-        self._dimmed = (None, {})
+        self._styled = (None, {})
         self.released = False
-        svg_widget.update_groups = self.update_groups
+        self.hints = hints.HintState()
+        self._widget.update_groups = self.update_groups
 
     @classmethod
     def of(cls, tool):
-        svg_widget = tool.svg_widget
-        look = getattr(svg_widget, "_georgi_released_look", None)
-        if look is None:
-            look = svg_widget._georgi_released_look = cls(svg_widget)
-        return look
+        looks = getattr(tool.svg_widget, "_georgi_key_looks", None)
+        if looks is None:
+            looks = tool.svg_widget._georgi_key_looks = cls(tool)
+        return looks
 
-    def set_released(self, released):
-        if released == self.released:
-            return
-        self.released = released
+    def press(self):
+        """A partial chord is about to be drawn."""
+        self.released = False
+        self.hints.press()
+
+    def release(self, keys):
+        """The chord `keys` was released."""
+        self.released = True
+        if hints.enabled(self._tool):
+            self.hints.release(keys)
         if self._groups is not None:
             self.update_groups(self._groups)
+
+    def _pressed_groups(self, keys):
+        """The groups the layout draws as pressed for a chord."""
+        convert = getattr(self._tool, "convert_stroke", None)
+        if not keys or convert is None:
+            return set()
+        return {i for i in convert(tuple(sorted(keys)), "")
+                if not i.endswith(UNPRESSED_SUFFIX)}
+
+    def _choose_looks(self, group_ids):
+        """[(group id, look or None for the layout's own)] to draw."""
+        hinted = self._pressed_groups(self.hints.shown)
+        expected = self._pressed_groups(self.hints.expected)
+        pressed = {i for i in group_ids if not i.endswith(UNPRESSED_SUFFIX)}
+        # No hint, no mistakes; and # alone, which clears the hint, is fine.
+        check = expected and pressed != self._pressed_groups(hints.CLEAR)
+        chosen = []
+        for gid in group_ids:
+            if gid.endswith(UNPRESSED_SUFFIX):
+                key = gid[:-len(UNPRESSED_SUFFIX)]
+                chosen.append((key, "hint") if key in hinted else (gid, None))
+            elif check and gid not in expected:
+                chosen.append((gid, "erred" if self.released else "err"))
+            else:
+                chosen.append((gid, "released" if self.released else None))
+        return chosen
 
     def update_groups(self, group_ids):
         self._groups = list(group_ids)
         widget = self._widget
-        if not self.released or widget.is_invalid:
+        if not hints.enabled(self._tool):
+            self.hints.clear()
+        chosen = None if widget.is_invalid else self._choose_looks(self._groups)
+        if not chosen or all(look is None for _, look in chosen):
             return self._update_groups(group_ids)
         from PySide6.QtCore import QByteArray
         from plover_svg_layout_display.svg_parser import SVG_TEMPLATE
 
         parser = widget.svg_parser
         groups = parser.group_svgs
-        if self._dimmed[0] is not groups:  # A new layout was loaded.
-            self._dimmed = (groups, dimmed_groups(groups))
-        dimmed = self._dimmed[1]
-        content = "\n".join(dimmed.get(i, groups[i]) for i in group_ids if i in groups)
+        if self._styled[0] is not groups:  # A new layout was loaded.
+            self._styled = (groups, {look: styled_groups(groups, look) for look in LOOKS})
+        styled = self._styled[1]
+        content = "\n".join(
+            styled[look].get(gid, groups[gid]) if look else groups[gid]
+            for gid, look in chosen if gid in groups)
         svg = SVG_TEMPLATE.format(header=parser.svg_attribs, content=content)
         widget.load(QByteArray(svg.encode("utf-8")))
         widget.update()
@@ -229,11 +309,11 @@ def is_display_tool(widget):
     return type(widget).__name__ in DISPLAY_TOOLS
 
 
-def show_in_tools(stroke, widgets):
+def show_in_tools(stroke, released, widgets):
     """Update each visible display tool among `widgets`.
 
-    `stroke` is a Stroke to show, or None when the chord was released: the
-    tool then keeps the final stroke the engine sends it, dimmed.
+    `stroke` is a partial chord to show or, if `released`, the final one:
+    the tool then keeps the stroke the engine sends it, dimmed.
     """
     for widget in widgets:
         method = DISPLAY_TOOLS.get(type(widget).__name__)
@@ -242,9 +322,11 @@ def show_in_tools(stroke, widgets):
         try:
             if widget.windowOpacity() != 1.0:
                 widget.setWindowOpacity(1.0)  # dimmed by an earlier version
-            look = ReleasedLook.of(widget)
-            look.set_released(stroke is None)
-            if stroke is not None:
+            looks = KeyLooks.of(widget)
+            if released:
+                looks.release(stroke.steno_keys)
+            else:
+                looks.press()
                 getattr(widget, method)(stroke)
         except Exception:
             log.error("live preview failed in %s", type(widget).__name__, exc_info=True)
@@ -256,8 +338,8 @@ _gui_setup = None
 def make_preview():
     """Return a callable updating display tools, or None without a GUI.
 
-    Call it with a Stroke to show a partial chord, or with None when the
-    chord is released. It may be used from any thread: it posts a Qt event
+    Call it with a Stroke to show a partial chord, or with the final Stroke
+    and released=True when the chord is released. It may be used from any thread: it posts a Qt event
     to an object living on the GUI thread, which then updates the tools.
     """
     try:
@@ -272,14 +354,16 @@ def make_preview():
     event_type = QEvent.Type(QEvent.registerEventType())
 
     class StrokeEvent(QEvent):
-        def __init__(self, stroke):
+        def __init__(self, stroke, released):
             super().__init__(event_type)
             self.stroke = stroke
+            self.released = released
 
     class LivePreview(QObject):
         def event(self, event):
             if event.type() == event_type:
-                show_in_tools(event.stroke, QApplication.topLevelWidgets())
+                show_in_tools(event.stroke, event.released,
+                              QApplication.topLevelWidgets())
                 return True
             return super().event(event)
 
@@ -337,7 +421,7 @@ def make_preview():
         _gui_setup.moveToThread(app.thread())
         QCoreApplication.postEvent(_gui_setup, QEvent(install_type))
 
-    def show(stroke):
-        QCoreApplication.postEvent(receiver, StrokeEvent(stroke))
+    def show(stroke, released=False):
+        QCoreApplication.postEvent(receiver, StrokeEvent(stroke, released))
 
     return show

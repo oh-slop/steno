@@ -76,8 +76,8 @@ t.join()
 preview = holder["p"]
 
 
-def step(stroke):
-    w = threading.Thread(target=lambda: preview(stroke and Stroke.from_keys(stroke)))
+def step(stroke, released=False):
+    w = threading.Thread(target=lambda: preview(Stroke.from_keys(stroke), released))
     w.start()
     w.join()
     deadline = time.time() + 0.3
@@ -115,7 +115,7 @@ svg = step(["S-", "T-"])
 picture(svg, "pressed")
 assert 'stroke-opacity=".6"' not in svg
 
-svg = step(None)  # released: pressed keys dimmed, unpressed unchanged
+svg = step(["S-", "T-"], released=True)  # released: pressed keys dimmed, unpressed unchanged
 picture(svg, "released")
 assert 'stroke-opacity="0.4"' in group(svg, "ls"), group(svg, "ls")
 assert 'fill-opacity="0.4"' in group(svg, "lt"), group(svg, "lt")  # the letter
