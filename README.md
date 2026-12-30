@@ -19,9 +19,17 @@ however it is started; no `PYTHONPATH` is needed. Then restart Plover.
 bin/build-firmware
 ```
 
-builds `qmk/gboards_georgi_plover_hid.hex` with QMK's Docker image. Flashing
-is a separate step. After it, choose **Plover HID Live** in Plover's Configure →
+builds `qmk/gboards_georgi_plover_hid.hex` with QMK's Docker image. To flash it
+(needs `brew install dfu-programmer`; saves the old contents first):
+
+```bash
+bin/flash-georgi qmk/gboards_georgi_plover_hid.hex
+```
+
+Then choose **Plover HID Live** in Plover's Configure →
 Machine. With the older `georginc` firmware, use **Georgi Incremental**.
+`firmware/` has builds of both, to go back and forth; `georginc-2019.hex` is the
+fork's `georginc` at af2cfff4e, built with a current compiler.
 
 The 2017-18 incremental patches to Plover itself are not needed any more. They
 are in the `plover` remote `fork` (github.com/ohAitch/plover), branch `incremental`.
