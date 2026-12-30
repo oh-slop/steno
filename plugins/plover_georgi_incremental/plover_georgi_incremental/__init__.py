@@ -9,25 +9,17 @@ held.
 
 Stock Plover translates every packet, so one chord gives several
 translations. This machine sends Plover only the final packet, with PWR
-removed. Partial chords go instead to:
+removed. Partial chords go to the visualizers instead; see visualizers.py.
 
-- open stroke display tools, live (see preview.py), and
-- terminals connected to the preview socket, each served by its own
-  preview engine process that translates incrementally (see server.py
-  and preview_engine.py).
+Firmware that speaks Plover HID needs none of this: see hid_live.py.
 """
 
 import binascii
 
 from plover import log
 from plover.machine.gemini_pr import BYTES_PER_STROKE, STENO_KEY_CHART, GeminiPr
-from plover.steno import Stroke
 
-from plover_georgi_incremental.options import add_options
-
-# Plover imports machine plugins before it opens any window, so the display
-# finds the options when it loads its settings.
-add_options()
+from plover_georgi_incremental.visualizers import Visualizers
 
 FINAL_KEY = "pwr"
 
@@ -65,29 +57,15 @@ class GeorgiIncremental(GeminiPr):
         params = dict(params)
         params.pop("mode", None)  # Option of earlier versions.
         super().__init__(params)
-        # Shows partial chords in stroke display tools, bypassing the engine.
-        from plover_georgi_incremental.preview import make_preview
-
-        self._preview = make_preview()
-        self._server = None
+        self._visualizers = Visualizers()
 
     def start_capture(self):
-        from plover_georgi_incremental.server import PreviewServer
-
-        if self._server is None:
-            self._server = PreviewServer()
-            try:
-                self._server.start()
-            except OSError:
-                log.warning("cannot open the Georgi preview socket", exc_info=True)
-                self._server = None
+        self._visualizers.start()
         super().start_capture()
 
     def stop_capture(self):
         super().stop_capture()
-        if self._server is not None:
-            self._server.stop()
-            self._server = None
+        self._visualizers.stop()
 
     def run(self):
         """Overrides base class run method. Do not call directly."""
@@ -99,14 +77,6 @@ class GeorgiIncremental(GeminiPr):
                 continue
             is_final, keys = split_final(keys)
             actions = self.keymap.keys_to_actions(keys)
-            if self._server is not None:
-                self._server.send(actions, is_final)
-            if not actions:
-                continue
-            if is_final:
+            if is_final and actions:
                 self._notify(actions)
-                if self._preview is not None:
-                    # Dims the display and moves on to the next hint.
-                    self._preview(Stroke.from_keys(actions), released=True)
-            elif self._preview is not None:
-                self._preview(Stroke.from_keys(actions))
+            self._visualizers.show(actions, is_final)
