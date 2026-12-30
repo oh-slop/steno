@@ -1,13 +1,15 @@
 #!/bin/bash
 # Flash the Georgi: bin/flash-georgi [--no-backup] FIRMWARE.hex
+# Only read out what is on it: bin/flash-georgi --backup-only
 #
 # Reads out what is on the keyboard first, to firmware/readout-<time>.hex, and
 # erases nothing if that fails, unless told --no-backup.
 set -euo pipefail
 backup=1
 if [ "${1:-}" = --no-backup ]; then backup=; shift; fi
-hex=${1:?usage: bin/flash-georgi [--no-backup] FIRMWARE.hex}
-[ -f "$hex" ] || { echo "No such file: $hex"; exit 1; }
+hex=${1:?usage: bin/flash-georgi [--no-backup] FIRMWARE.hex, or --backup-only}
+[ "$hex" = --backup-only ] || [ -f "$hex" ] || { echo "No such file: $hex"; exit 1; }
+[ -n "$backup" ] || [ "$hex" != --backup-only ] || { echo "Nothing to do"; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
 dfu=${DFU_PROGRAMMER:-$root/tools/bin/dfu-programmer}
 [ -x "$dfu" ] || dfu=dfu-programmer
@@ -23,11 +25,18 @@ if [ -n "$backup" ]; then
     if ! "$dfu" $chip read > "$out" || ! grep -q '^:' "$out"; then
         rm -f "$out"
         echo "Could not read the current firmware; it may be read-protected."
-        echo "Nothing was changed. Unplug and replug the Georgi to go on using it, or"
-        echo "flash without a backup: bin/flash-georgi --no-backup $hex"
+        echo "Nothing was changed. Unplug and replug the Georgi to go on using it."
+        [ "$hex" = --backup-only ] ||
+            echo "To flash without a backup: bin/flash-georgi --no-backup $hex"
         exit 1
     fi
     echo "Saved the current firmware to $out"
+fi
+
+if [ "$hex" = --backup-only ]; then
+    "$dfu" $chip launch || echo "Unplug and replug the Georgi to go on using it."
+    echo "Done: nothing was erased or written."
+    exit
 fi
 
 "$dfu" $chip erase --force
