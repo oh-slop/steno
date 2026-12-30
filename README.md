@@ -1,0 +1,27 @@
+# steno
+
+| Path | What | Branch |
+| --- | --- | --- |
+| `qmk` | Georgi firmware: `gboards/georgi:plover_hid` | `georgi-plover-hid`, on current QMK |
+| `plover` | Plover, at the version of the installed app; unpatched, for reference | `georgi`, at v5.4.0 |
+| `plover-svg-visualizer` | fork of plover_svg_layout_display: live strokes, hints | `main` |
+| `plover-terminal-visualizer` | live translation preview in a terminal | `main` |
+| `plugins` | the machines that feed the visualizers, and the Null system | |
+
+## Plover
+
+`bin/link-plugins` makes `/Applications/Plover.app` load the plugins from here,
+however it is started; no `PYTHONPATH` is needed. Then restart Plover.
+
+## Firmware
+
+```bash
+bin/build-firmware
+```
+
+builds `qmk/gboards_georgi_plover_hid.hex` with QMK's Docker image. Flashing
+is a separate step. After it, choose **Plover HID Live** in Plover's Configure →
+Machine. With the older `georginc` firmware, use **Georgi Incremental**.
+
+The 2017-18 incremental patches to Plover itself are not needed any more. They
+are in the `plover` remote `fork` (github.com/ohAitch/plover), branch `incremental`.

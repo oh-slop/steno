@@ -42,6 +42,13 @@ class Visualizers:
             self.server.stop()
             self.server = None
 
+    def cancel(self):
+        """The chord shown so far was not steno: take it back."""
+        if self.server is not None:
+            self.server.send([], False)
+        if self.display is not None:
+            self.display(Stroke.from_keys([]))
+
     def show(self, actions, final):
         """Show a chord, as steno keys: a partial one, or the final one once released."""
         if self.server is not None:

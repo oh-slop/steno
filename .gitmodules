@@ -1,0 +1,13 @@
+[submodule "plover"]
+	path = plover
+	url = https://github.com/opensteno/plover
+[submodule "plover-svg-visualizer"]
+	path = plover-svg-visualizer
+	url = https://github.com/ohAitch/plover-svg-visualizer
+[submodule "plover-terminal-visualizer"]
+	path = plover-terminal-visualizer
+	url = https://github.com/ohAitch/plover-terminal-visualizer
+[submodule "qmk"]
+	path = qmk
+	url = https://github.com/ohAitch/qmk_firmware
+	branch = georgi-plover-hid

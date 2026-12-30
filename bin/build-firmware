@@ -1,0 +1,8 @@
+#!/bin/bash
+# Build the Georgi firmware: bin/build-firmware [keymap]
+set -euo pipefail
+cd "$(dirname "$0")/../qmk"
+git submodule update --init --depth 1 lib/lufa lib/printf
+exec docker run --rm --platform linux/amd64 -v "$PWD":/qmk_firmware -w /qmk_firmware \
+    -e SKIP_GIT=yes ghcr.io/qmk/qmk_cli:latest sh -c \
+    'git config --global --add safe.directory "*"; make -j4 gboards/georgi:'"${1:-plover_hid}"

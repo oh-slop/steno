@@ -138,6 +138,12 @@ def test_hid_strokes_are_separate():
     assert previews == [("T-", False), ("T-", True), ("K-", False), ("K-", True)]
 
 
+def test_hid_drops_chords_for_the_keyboards_own_layers():
+    strokes, previews = run_hid(["T-"], ["T-", "X26"], ["X26"], [], ["K-"], [])
+    assert strokes == ["K-"]
+    assert previews == [("T-", False), ("", False), ("K-", False), ("K-", True)]
+
+
 def test_hid_first_up():
     strokes, previews = run_hid(["S1-", "T-"], ["T-"], ["T-", "-E"], [],
                                 first_up_chord_send=True)

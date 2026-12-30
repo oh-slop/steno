@@ -1,0 +1,47 @@
+#!/bin/bash
+# Make /Applications/Plover.app load its plugins from this checkout.
+#
+# The app itself stays as released: changing it would break its signature,
+# and with it macOS's Accessibility permission. Run again after moving the
+# checkout. Replaced files are kept in ~/Library/Application Support/plover/
+# plugins/replaced-<time>. Restart Plover afterwards.
+set -euo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+app=/Applications/Plover.app/Contents/Frameworks/Python.framework/Versions/Current
+python=$app/bin/python3
+plugins="$HOME/Library/Application Support/plover/plugins"
+site=$(echo "$plugins"/mac/lib/python/site-packages)
+projects=("$root/plover-svg-visualizer" "$root/plover-terminal-visualizer"
+          "$root/plugins/plover_georgi_incremental" "$root/plugins/plover_null_system")
+
+# The entry points Plover finds plugins by, and the display's Qt resources.
+for p in "${projects[@]}"; do
+    (cd "$p" && "$python" -B setup.py -q egg_info)
+done
+svg=$root/plover-svg-visualizer/plover_svg_layout_display
+if [ ! -f "$svg/resources_rc.py" ]; then
+    if [ -f "$site/plover_svg_layout_display/resources_rc.py" ]; then
+        cp "$site/plover_svg_layout_display/resources_rc.py" "$svg/"
+    else
+        (cd "$root/plover-svg-visualizer" &&
+         pyside6-rcc plover_svg_layout_display/resources.qrc -o plover_svg_layout_display/resources_rc.py)
+    fi
+fi
+
+# Installed copies and older links would be found first.
+backup="$plugins/replaced-$(date +%Y%m%d-%H%M%S)"
+shopt -s nullglob
+for f in "$site"/plover_svg_layout_display "$site"/plover_svg_layout_display-*.dist-info \
+         "$site"/plover-georgi-incremental.egg-link "$site"/plover-null-system.egg-link; do
+    mkdir -p "$backup"
+    mv "$f" "$backup/"
+done
+links="$site/easy-install.pth"
+if [ -f "$links" ] && grep -qE '/plover_(georgi_incremental|null_system)$' "$links"; then
+    mkdir -p "$backup"
+    cp "$links" "$backup/"
+    grep -vE '/plover_(georgi_incremental|null_system)$' "$backup/easy-install.pth" > "$links" || true
+fi
+printf '%s\n' "${projects[@]}" > "$site/steno-workspace.pth"
+echo "Plover's plugins now load from $root. Restart Plover."
+[ ! -d "$backup" ] || echo "Replaced files are in $backup"

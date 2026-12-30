@@ -3,11 +3,18 @@
 A Plover HID keyboard reports its keys on every press and release. Stock
 Plover's machine keeps that to itself until the stroke is complete; this
 one also shows the chord so far to the visualizers.
+
+The Georgi's `plover_hid` keymap holds the button X26 in chords that are
+for the keyboard's own layers (those with FN or PWR), because it may have
+reported other keys before it could tell. Such chords are dropped.
 """
 
 from plover.machine.plover_hid import STENO_KEY_CHART, PloverHid
 
 from plover_georgi_incremental.visualizers import Visualizers
+
+
+NOT_STENO = 1 << (63 - STENO_KEY_CHART.index("X26"))
 
 
 class PloverHidLive(PloverHid):
@@ -42,7 +49,10 @@ class PloverHidLive(PloverHid):
             self._chord = down
         else:
             self._chord |= down
-        if pressed:
+        if self._chord & NOT_STENO:
+            if pressed & NOT_STENO:
+                self._visualizers.cancel()
+        elif pressed:
             self._visualizers.show(self._actions(self._chord), False)
         if not down:
             self._chord = 0
@@ -50,5 +60,7 @@ class PloverHidLive(PloverHid):
 
     def _send(self, key_state):
         """Called by run() with each complete stroke."""
+        if key_state & NOT_STENO:
+            return
         super()._send(key_state)
         self._visualizers.show(self._actions(key_state), True)
