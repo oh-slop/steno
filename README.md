@@ -20,7 +20,7 @@ bin/build-firmware
 ```
 
 builds `qmk/gboards_georgi_plover_hid.hex` with QMK's Docker image. To flash it
-(needs `brew install dfu-programmer`; saves the old contents first):
+(needs `dfu-programmer`; the old firmware cannot be read out first):
 
 ```bash
 bin/flash-georgi qmk/gboards_georgi_plover_hid.hex
