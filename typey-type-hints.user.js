@@ -1,6 +1,6 @@
 // ==UserScript==
 // @name         Typey Type hints to Plover
-// @namespace    plover-georgi-incremental
+// @namespace    plover-svg-visualizer
 // @version      1.1
 // @description  Mirrors Typey Type's stroke hint to Plover's SVG layout display
 // @match        https://didoesdigital.com/typey-type*

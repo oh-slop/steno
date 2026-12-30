@@ -1,7 +1,7 @@
 """Check training hints in the real SVG Layout Display window and its settings.
 
 Needs a display and the SVG Layout Display plugin; run with Plover's
-Python: python3 test_hints_qt.py [PICTURE_DIR]
+Python: python3 test/test_hints_qt.py [PICTURE_DIR]
 """
 import os
 import re
@@ -16,8 +16,6 @@ from types import SimpleNamespace
 
 site.addsitedir(os.path.expanduser(
     "~/Library/Application Support/plover/plugins/mac/lib/python/site-packages"))
-
-import plover_georgi_incremental  # adds the options, as when Plover starts
 
 from PySide6.QtCore import QByteArray, QSettings
 from PySide6.QtGui import QColor, QImage, QPainter
@@ -41,16 +39,16 @@ system.setup("Lapwing")
 from plover_svg_layout_display.config_ui import ConfigUI
 from plover_svg_layout_display.layout_ui import SVGLayoutDisplayTool
 
-from plover_georgi_incremental.hints import AGAIN_HUE, ERR_HUE, HINT_HUE, with_hue
-from plover_georgi_incremental.options import OPEN_ON_STARTUP, SHOW_HINTS
-from plover_georgi_incremental.preview import (
+from plover_svg_layout_display.hints import AGAIN_HUE, ERR_HUE, HINT_HUE, with_hue
+from plover_svg_layout_display.options import OPEN_ON_STARTUP, SHOW_HINTS
+from plover_svg_layout_display.live import (
     make_preview, open_on_startup, set_hint_in_tools, show_in_tools)
-from plover_georgi_incremental import hint_server, preview
+from plover_svg_layout_display import hint_server, live
 
 hint_server.PORT = 0  # any free one: Plover may be running
 
 LAYOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                      "..", "svg_layouts", "lapwing", "lapwing_")
+                      "..", "layouts", "lapwing", "lapwing_")
 PURPLE = "#7109aa"
 BLUE, RED = with_hue(PURPLE, HINT_HUE), with_hue(PURPLE, ERR_HUE)
 AGAIN = with_hue(PURPLE, AGAIN_HUE)
@@ -259,7 +257,7 @@ def post(path, port):
 
 # Hints over HTTP while the window is open.
 tool = opened
-setup = preview._gui_setup
+setup = live._gui_setup
 wait_for(lambda: setup.hint_server is not None)
 load = tool.svg_widget.load
 tool.svg_widget.load = lambda data: (loaded.append(bytes(data).decode()), load(data))

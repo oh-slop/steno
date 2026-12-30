@@ -2,7 +2,7 @@
 and dims released keys in the SVG Layout Display's real widget.
 
 Needs a display and the SVG Layout Display plugin; run with Plover's
-Python: python3 test_preview_qt.py [PICTURE_DIR]
+Python: python3 test/test_live_qt.py [PICTURE_DIR]
 """
 import os
 import site
@@ -24,8 +24,8 @@ registry.update()
 system.setup(DEFAULT_SYSTEM_NAME)
 from plover.steno import Stroke
 
-from plover_georgi_incremental.preview import make_preview
-from plover_georgi_incremental import hint_server
+from plover_svg_layout_display.live import make_preview
+from plover_svg_layout_display import hint_server
 
 hint_server.PORT = 0  # any free one: Plover may be running
 

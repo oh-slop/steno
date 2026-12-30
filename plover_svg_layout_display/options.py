@@ -1,44 +1,8 @@
-"""This plugin's options in the SVG Layout Display's settings dialog (Cmd+S).
+"""The live display's options: see layout_config.py, where they are declared."""
 
-The display builds its dialog, and loads and saves its settings, from tables
-in its layout_config module; the options are added to those tables.
-"""
-
-from plover import log
-
-SECTION = "Georgi Incremental"
+# The names under which they are saved; from when a machine plugin added them.
 SHOW_HINTS = "georgi_hints"
 OPEN_ON_STARTUP = "georgi_open_on_startup"
-LABELS = {SHOW_HINTS: "Show Hints", OPEN_ON_STARTUP: "Open on Startup"}
-
-
-def add_options():
-    """Add the options, all off by default.
-
-    This must run before the display window is created, or it won't load
-    their saved values.
-    """
-    try:
-        from plover_svg_layout_display import layout_config as lc
-    except ImportError:
-        return
-    try:
-        # Look everything up first: another version of the display may lack
-        # some of it, and must be left as it was, without the options.
-        items, types, names, order, config = (
-            lc.CONFIG_ITEMS, lc.CONFIG_TYPES, lc.CONFIG_NAMES,
-            lc.CONFIG_ORDER, lc.LayoutConfig)
-        if SHOW_HINTS in items:
-            return
-        order.append(SECTION)
-        for option, label in LABELS.items():
-            setattr(config, option, False)  # for configs that already exist
-            types[option] = bool
-            names[option] = label
-            order.append(option)
-            items[option] = False
-    except Exception:
-        log.warning("cannot add options to the SVG Layout Display", exc_info=True)
 
 
 def enabled(tool, option):

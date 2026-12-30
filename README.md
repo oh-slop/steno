@@ -33,3 +33,89 @@ def convert_stroke(stroke: Tuple[str, ...], translation: str) -> List[str]:
 ```
 
 Note that the `stroke` parameter is a tuple of individual keys, such as `("K-", "W-", "-U", "-P")`
+
+## Live strokes (this fork)
+
+These need a machine plugin that reports partial chords by calling
+`plover_svg_layout_display.live.make_preview()`, such as the ones in
+`plover_georgi_incremental`. A ready-made Lapwing layout is in `layouts/lapwing`.
+
+### Live stroke display
+
+Partial chords go straight to any open
+[SVG Layout Display](https://github.com/Kaoffie/plover_svg_layout_display)
+window, so it follows the keys as you press them. When the chord is
+released it keeps showing the stroke, with the pressed keys' outlines and
+letters faded three quarters of the way toward the faint unpressed outline (`RELEASED_FADE`);
+key fills and unpressed keys stay as they are. The next key press brings
+back full colour. Other display tools can be added to `DISPLAY_TOOLS` in
+`live.py`.
+
+On macOS it also turns off the display window's drop shadow as soon as the
+window opens: the shadow shows through the translucent unpressed keys and
+turns them grey.
+
+The display's toolbar button and Tools menu item toggle it: they close the
+window when it is showing, since the frameless window has no close button.
+
+To open the display whenever Plover starts, click it, press Cmd+S and tick
+**Open on Startup**. This needs such a machine to be the selected one. The setting is saved when the display closes, or Plover quits.
+
+### Training hints
+
+Click the display, press Cmd+S and tick **Show Hints**. The display then
+shows which stroke to press next:
+
+| Keys | Colours | Outline and letter opacity |
+| --- | --- | --- |
+| hint: to press next | blue | 30%, with the fill at 25% |
+| again: just released, and to press next | bluish purple | 40% |
+| err: pressed, but not in the hint | reddish purple | 80% |
+| erred: the same, once released | reddish purple | 40% |
+
+Fills and outlines are the layout's pressed colours with only the OKLCH hue
+changed (`HINT_HUE`, `AGAIN_HUE` and `ERR_HUE` in `hints.py`; the fades are in
+`live.py`). Where sRGB can't show a colour that saturated, saturation is
+lowered to fit.
+
+While the display is open, set the hint over HTTP. The port is "PLFR" on a
+phone keypad, and only programs on this computer can reach it:
+
+```bash
+curl -X POST 'http://localhost:7537/hint?TPAO'  # hint TPAO
+curl -X POST 'http://localhost:7537/hint?TPAO/-T'  # hint TPAO, then -T
+curl -X POST 'http://localhost:7537/hint'       # clear the hint
+```
+
+The outline is URL-decoded, so write `#` as `%23`; a space (`%20`) separates
+strokes too. The reply is 204 if the hint was set, 400 if a stroke isn't a
+chord in the current system, and 409 if **Show Hints** is off.
+
+The hint follows the strokes made since it was set, less those taken back
+with `*`. After a right stroke it moves to the outline's next one, and after
+the last it starts over. After a wrong stroke, first or later, it is `*`, once
+for each wrong stroke. Mistakes deleted some other way, such as with
+Backspace, still count until `*` or the next request.
+
+Stroking `#` clears the hint too. Keys that were just released keep their
+look until the next press. With no hint showing, nothing is marked wrong.
+
+### Typey Type hints
+
+`typey-type-hints.user.js` is a userscript that sends the hint shown on
+[Typey Type](https://didoesdigital.com/typey-type) to the display, in lessons
+and games, and clears it when the page hides it. Install it in a userscript
+manager such as Tampermonkey or Violentmonkey, and tick **Show Hints**.
+
+If Typey Type reveals a hint only after a misstroke, that stroke came before
+the hint, so the display starts at the first stroke rather than at `*`.
+
+### Test
+
+With Plover's Python; the `_qt` ones need a display:
+
+```bash
+python3 test/test_hints.py
+python3 test/test_hints_qt.py
+python3 test/test_live_qt.py
+```

@@ -1,11 +1,15 @@
 from typing import List, Tuple, Any
 
+from plover_svg_layout_display.options import OPEN_ON_STARTUP, SHOW_HINTS
+
 
 CONFIG_ITEMS = {
     "system_svg": "", 
     "system_py": "", 
     "system_scale": 100,
-    "force_repaint": False
+    "force_repaint": False,
+    SHOW_HINTS: False,
+    OPEN_ON_STARTUP: False,
 }
 
 CONFIG_FILE_PARAMS = {
@@ -20,7 +24,9 @@ CONFIG_NAMES = {
     "system_svg": "Layout SVG",
     "system_py": "Layout Python Script",
     "system_scale": "Layout Scale",
-    "force_repaint": "Force Repaint (macOS)"
+    "force_repaint": "Force Repaint (macOS)",
+    SHOW_HINTS: "Show Hints",
+    OPEN_ON_STARTUP: "Open on Startup",
 }
 
 CONFIG_ORDER = [
@@ -31,7 +37,11 @@ CONFIG_ORDER = [
     "system_scale",
 
     "Force Repaint (macOS Window Shadow)",
-    "force_repaint"
+    "force_repaint",
+
+    "Live Strokes",
+    SHOW_HINTS,
+    OPEN_ON_STARTUP,
 ]
 
 

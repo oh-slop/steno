@@ -1,5 +1,8 @@
 """Live preview of partial chords in open stroke display tools.
 
+A machine plugin that knows which keys are down calls make_preview() and
+feeds the result; see its docstring.
+
 Partial chords never reach the engine, so the paper tape, the stroke log
 and plugins listening to the engine's `stroked` signal see only final
 strokes. Display tools listed in DISPLAY_TOOLS are instead called
@@ -21,8 +24,8 @@ from concurrent.futures import Future
 
 from plover import log
 
-from plover_georgi_incremental import hints, options
-from plover_georgi_incremental.hint_server import HintServer
+from plover_svg_layout_display import hints, options
+from plover_svg_layout_display.hint_server import HintServer
 
 # Class name of each tool window to update, and the method taking a Stroke.
 DISPLAY_TOOLS = {
