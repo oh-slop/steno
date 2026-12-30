@@ -1,7 +1,8 @@
 """Training hints for the SVG Layout Display: which chord to press next.
 
 While hints are on, the keys of the next chord show in blue, and pressed
-keys outside it show in a reddish purple. Each look is a colour pair (key
+keys outside it show in a reddish purple. Keys just released that the next
+chord needs again show in a bluish purple. Each look is a colour pair (key
 fill and outline; letters use the outline colour) made from the layout's
 own pressed colours: only the OKLCH hue changes, so lightness, saturation
 and the opacity of the fill stay those of the purples.
@@ -15,6 +16,7 @@ import re
 # OKLCH hues, in degrees. The layout's purples are at about 307-314 and
 # pure red is at 29.
 HINT_HUE = 264  # blue
+AGAIN_HUE = 285  # bluer purple
 ERR_HUE = 350  # redder purple
 
 CLEAR = frozenset(["#"])  # releasing this chord clears the hint

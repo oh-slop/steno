@@ -132,6 +132,7 @@ def recolour_group(svg, hue):
 # keep, OKLCH hue or None to keep).
 LOOKS = {
     "released": (RELEASED_FADE, None, None),
+    "again": (RELEASED_FADE, None, hints.AGAIN_HUE),  # released, and hinted
     "hint": (HINT_FADE, HINT_FILL_OPACITY, hints.HINT_HUE),
     "err": (ERR_FADE, None, hints.ERR_HUE),
     "erred": (ERRED_FADE, None, hints.ERR_HUE),
@@ -227,6 +228,8 @@ class KeyLooks:
             if gid.endswith(UNPRESSED_SUFFIX):
                 key = gid[:-len(UNPRESSED_SUFFIX)]
                 chosen.append((key, "hint") if key in hinted else (gid, None))
+            elif self.released and gid in hinted:
+                chosen.append((gid, "again"))  # even if it was wrong before
             elif check and gid not in expected:
                 chosen.append((gid, "erred" if self.released else "err"))
             else:

@@ -41,7 +41,7 @@ system.setup("Lapwing")
 from plover_svg_layout_display.config_ui import ConfigUI
 from plover_svg_layout_display.layout_ui import SVGLayoutDisplayTool
 
-from plover_georgi_incremental.hints import ERR_HUE, HINT_HUE, with_hue
+from plover_georgi_incremental.hints import AGAIN_HUE, ERR_HUE, HINT_HUE, with_hue
 from plover_georgi_incremental.options import OPEN_ON_STARTUP, SHOW_HINTS
 from plover_georgi_incremental.preview import (
     make_preview, open_on_startup, set_hint_in_tools, show_in_tools)
@@ -53,7 +53,9 @@ LAYOUT = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                       "..", "svg_layouts", "lapwing", "lapwing_")
 PURPLE = "#7109aa"
 BLUE, RED = with_hue(PURPLE, HINT_HUE), with_hue(PURPLE, ERR_HUE)
+AGAIN = with_hue(PURPLE, AGAIN_HUE)
 NAMES = {(PURPLE, None): "pressed", (PURPLE, "0.4"): "released", (BLUE, "0.3"): "hint",
+         (AGAIN, "0.4"): "again",
          (RED, "0.8"): "err", (RED, "0.4"): "erred"}
 
 engine = SimpleNamespace(signal_connect=lambda *a: None,
@@ -141,7 +143,6 @@ assert press("PU") == {"lp": "pressed", "ru": "pressed", "rg": "hint"}
 assert press("PUGS") == {"lp": "pressed", "ru": "pressed", "rg": "pressed", "rs": "err"}
 assert press("PUS") == {"lp": "pressed", "ru": "pressed", "rg": "hint", "rs": "err"}
 picture("2-pressing-PUS")
-# Keys hinted again but just released look released.
 # Undoing the wrong chord is due before the right one.
 def star(look):
     return dict.fromkeys(system_star, look)
@@ -159,7 +160,14 @@ set_hint("TAL")  # the wrong S stays marked
 assert looks() == {"lp": "released", "ru": "released", "rs": "erred",
                    **dict.fromkeys(["lt", "la", "rl"], "hint")}
 press("TAL")
-assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "released")
+# Just released, and due again.
+assert release("TAL") == dict.fromkeys(["lt", "la", "rl"], "again")
+set_hint("TAPG")
+assert looks() == {"lt": "again", "la": "again", "rl": "released", "rp": "hint", "rg": "hint"}
+picture("4-again")
+press("P*U")
+assert release("P*U") == {"lp": "erred", "ru": "erred", **star("again")}  # undo is due
+set_hint("TAL")
 assert press("PU") == {**dict.fromkeys(["lp", "ru"], "err"),
                        **dict.fromkeys(["lt", "la", "rl"], "hint")}
 release("PU")
