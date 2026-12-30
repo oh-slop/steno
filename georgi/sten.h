@@ -7,6 +7,7 @@
 #pragma once
 
 #include "georgi.h"
+#include "steno_keycodes.h"
 
 extern size_t keymapsCount;			// Total keymaps
 extern uint32_t cChord;				// Current Chord

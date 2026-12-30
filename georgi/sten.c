@@ -1,4 +1,9 @@
 #include "sten.h"
+#ifdef PLOVER_HID_ENABLE
+#include "plover_hid.h"
+#include "steno/steno.h"
+#include "process_plover_hid.h"
+#endif
 
 // Chord state
 uint32_t cChord 		= 0;		// Current Chord
@@ -203,6 +208,68 @@ bool process_steno_user(uint16_t keycode, keyrecord_t *record) {
 
 	return true; 
 }
+
+#ifdef PLOVER_HID_ENABLE
+// Plover HID reports every press and release at once, so Plover can show the
+// chord as it grows. The layers above are only told apart once the chord is
+// complete, by which time some of its keys may have been reported. Chords that
+// turn out not to be steno (any with FN or PWR) therefore also hold NOT_STENO:
+// the host must drop a chord containing it.
+#define NOT_STENO		PLV_BTN_X26
+#define MAX_CHORD_KEYS	32
+
+static uint16_t hidKeys[MAX_CHORD_KEYS];	// Keycodes in the chord
+static uint8_t	hidKeyCount	= 0;
+static int8_t	hidDown		= 0;			// Keys held now
+static bool		hidLive		= false;		// Reporting this chord as it is pressed?
+static bool		hidMuted	= false;		// Is NOT_STENO held?
+
+// Report a finished chord in one go
+static void sendWholeChord(void) {
+	keyrecord_t record = { 0 };
+	for (int pass = 0; pass < 2; pass++) {
+		record.event.pressed = (pass == 0);
+		for (int i = 0; i < hidKeyCount; i++)
+			process_plover_hid(hidKeys[i], &record);
+		plover_hid_task();
+	}
+}
+
+bool process_record_user(uint16_t keycode, keyrecord_t *record) {
+	if (keycode < QK_STENO_FUNCTION || keycode > QK_STENO_ZR) return true;
+
+	bool isLayerKey = (keycode == STN_FN || keycode == STN_PWR);
+
+	if (record->event.pressed) {
+		if (hidDown == 0) {
+			hidKeyCount = 0;
+			hidLive 	= (cMode == STENO && !QWERSTENO);
+		}
+		hidDown++;
+		if (hidKeyCount < MAX_CHORD_KEYS) hidKeys[hidKeyCount++] = keycode;
+		process_steno_user(keycode, record);
+
+		if (hidLive && isLayerKey && !hidMuted) {
+			hidMuted = true;
+			plover_hid_update(NOT_STENO, true);
+		}
+		// Returning true lets QMK report the key
+		return hidLive && !hidMuted;
+	}
+
+	if (hidDown > 0) hidDown--;
+	if (hidDown == 0) {
+		bool isSteno = send_steno_chord_user(STENO_MODE_GEMINI, NULL);
+		if (isSteno && !hidLive) sendWholeChord();
+		if (hidMuted) {
+			hidMuted = false;
+			plover_hid_update(NOT_STENO, false);
+		}
+	}
+	return hidLive && !isLayerKey;
+}
+#endif
+
 void matrix_scan_user(void) {
 	// We abuse this for early sending of key
 	// Key repeat only on QWER/SYMB layers
