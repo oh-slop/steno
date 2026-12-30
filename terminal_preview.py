@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Show Plover's Georgi preview in this terminal.
+"""Show Plover's live preview in this terminal.
 
-    python3 georgi_preview.py [SOCKET]
+    python3 terminal_preview.py [SOCKET]
 
-Connects to the Georgi Incremental preview socket and shows what it
+Connects to the preview socket and shows what it
 writes. Turns off the terminal's echo and discards anything typed here, so
 text the main Plover engine types into this window (when it has focus)
 doesn't mix with the preview. Sends the terminal's size at the start and
@@ -31,7 +31,7 @@ def main():
         sock.connect(path)
     except OSError as e:
         sys.exit(f"cannot connect to {path}: {e}\n"
-                 "Is Plover running with the Georgi Incremental machine?")
+                 "Is Plover running with a machine that feeds the preview?")
 
     def send_size(*_):
         size = shutil.get_terminal_size()

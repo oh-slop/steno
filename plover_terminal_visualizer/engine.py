@@ -1,11 +1,11 @@
 """Preview engine: a second Plover translator that writes to a terminal.
 
-Run as its own process by the Georgi Incremental machine for each
+Run as its own process by the preview server (server.py) for each
 connection to its preview socket:
 
-    python3 -m plover_georgi_incremental.preview_engine [PLOVER_CFG] SOCKET_FD
+    python3 -m plover_terminal_visualizer.engine [PLOVER_CFG] SOCKET_FD
 
-It reads one JSON object per line on stdin, one per Georgi packet:
+It reads one JSON object per line on stdin, one per chord change:
 {"keys": [steno keys], "final": bool}. Partial chords are translated
 provisionally and replaced as the chord changes; Plover's formatter works
 out the shortest change, so only the changed end of the text is erased

@@ -4,7 +4,7 @@ Connect a terminal with, for example:
 
     nc -U ~/Library/Application\\ Support/plover/georgi-preview.sock
 
-The machine sends every Georgi packet, partial or final, to each preview
+The machine plugin sends every chord, partial or final, to each preview
 engine as a JSON line on its stdin; the engine writes text straight to
 the connection. Engines are separate processes, so they cannot disturb
 the main engine's state, logs or windows.
@@ -48,7 +48,7 @@ class PreviewServer:
     def __init__(self, path=None, engine_command=None):
         self.path = path or default_socket_path()
         self._engine_command = engine_command or [
-            python_executable(), "-m", "plover_georgi_incremental.preview_engine",
+            python_executable(), "-m", "plover_terminal_visualizer.engine",
         ]
         self._sock = None
         self._engines = []
@@ -75,7 +75,7 @@ class PreviewServer:
             try:
                 self._spawn(conn)
             except Exception:
-                log.error("cannot start a Georgi preview engine", exc_info=True)
+                log.error("cannot start a preview engine", exc_info=True)
             finally:
                 conn.close()  # The engine has its own copy.
 
