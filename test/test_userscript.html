@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<!-- Tests typey-type-hints.user.js, each on a page of its own like Typey
+     Type's. Run by test_userscript.py, or open it in a browser. -->
+<meta charset="utf-8">
+<pre id="log"></pre>
+<script>
+"use strict";
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function equal(found, expected) {
+  [found, expected] = [found, expected].map((x) => JSON.stringify(x));
+  if (found !== expected) throw new Error(`${found}, not ${expected}`);
+}
+
+async function open({ last, next, hint }) {
+  const frame = document.createElement("iframe");
+  frame.srcdoc = `
+    <div id="tip"></div><span class="successfully-typed-text">${last}</span>
+    <span><span class="matched steno-material"></span>${next}</span>
+    <textarea id="your-typed-text"></textarea>`;
+  document.body.append(frame);
+  await new Promise((done) => (frame.onload = done));
+  const window = frame.contentWindow;
+  const page = window.document;
+  const box = page.querySelector("textarea");
+  const test = {
+    box, posts: [], seen: [], status: 204, delay: 1,
+    hint(outline) {
+      page.querySelector("#tip").innerHTML = outline &&
+        `<div class="stroke-tip" aria-live="polite"><pre class="steno-stroke">${outline}</pre></div>`;
+    },
+    async type(text) {
+      box.value += text;
+      box.dispatchEvent(new window.Event("input", { bubbles: true }));
+      await sleep(80);
+    },
+  };
+  test.hint(hint);
+  box.addEventListener("input", () => test.seen.push(box.value)); // Typey Type
+  window.GM_xmlhttpRequest = ({ url, onload }) => {
+    test.posts.push(decodeURIComponent(url.split("?")[1] ?? ""));
+    const { status } = test;
+    setTimeout(() => onload({ status }), test.delay);
+  };
+  const script = page.createElement("script");
+  script.src = new URL("../typey-type-hints.user.js", location).href;
+  page.body.append(script);
+  await new Promise((done) => (script.onload = done));
+  await sleep(20);
+  return test;
+}
+
+const tests = {
+  async "a deleted repeat sends the hint again"() {
+    const page = await open({ last: "cat ", next: "dog ", hint: "TKOG" });
+    equal(page.posts, ["TKOG"]);
+    await page.type("cat ");
+    equal(page.box.value, "");
+    equal(page.seen, [""]);
+    equal(page.posts, ["TKOG", "TKOG"]);
+    await page.type("cat ");
+    equal(page.posts.length, 3);
+  },
+  async "other typing doesn't"() {
+    const page = await open({ last: "cat ", next: "dog ", hint: "TKOG" });
+    await page.type("do");
+    await page.type("x");
+    equal(page.posts, ["TKOG"]);
+  },
+  async "a repeat in two strokes sends it once complete"() {
+    const page = await open({ last: "catnip ", next: "dog ", hint: "TKOG" });
+    await page.type("cat");
+    equal([page.box.value, page.posts], ["cat", ["TKOG"]]);
+    await page.type("nip ");
+    equal([page.box.value, page.posts], ["", ["TKOG", "TKOG"]]);
+  },
+  async "a deletion during a request sends it afterwards"() {
+    const page = await open({ last: "cat ", next: "dog ", hint: "TKOG" });
+    page.delay = 200;
+    page.hint("TKOG/-S");
+    await page.type("cat ");
+    equal(page.posts, ["TKOG", "TKOG/-S"]);
+    await sleep(500);
+    equal(page.posts, ["TKOG", "TKOG/-S", "TKOG/-S"]);
+  },
+  async "without a hint nothing is sent"() {
+    const page = await open({ last: "cat ", next: "dog ", hint: "" });
+    await page.type("cat ");
+    equal([page.box.value, page.posts], ["", []]);
+  },
+  async "failures aren't retried in a loop"() {
+    const page = await open({ last: "cat ", next: "dog ", hint: "TKOG" });
+    page.status = 409;
+    await page.type("cat ");
+    await sleep(300);
+    equal(page.posts, ["TKOG", "TKOG"]);
+  },
+};
+
+(async () => {
+  const log = (line) => (document.querySelector("#log").textContent += line + "\n");
+  for (const [name, test] of Object.entries(tests)) {
+    try {
+      await test();
+      log(`ok ${name}`);
+    } catch (e) {
+      log(`FAILED ${name}: ${e.message}`);
+    }
+  }
+  log("done");
+})();
+</script>

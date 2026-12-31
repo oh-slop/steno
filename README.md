@@ -113,8 +113,14 @@ or moves on to another stroke. It tells nothing about the keys pressed.
 
 `typey-type-hints.user.js` is a userscript that sends the hint shown on
 [Typey Type](https://didoesdigital.com/typey-type) to the display, in lessons
-and games, and clears it when the page hides it. Install it in a userscript
-manager such as Tampermonkey or Violentmonkey, and tick **Show Hints**.
+and games, and clears it when the page hides it. With a userscript manager such
+as Violentmonkey, a stroke display open and Plover running from a checkout, open
+<http://plover.localhost:7537/typey-type-hints.user.js> to install it, and tick
+**Show Hints**. The manager updates it from there when its `@version` goes up.
+
+It also lets you practise the word you just finished: clean repeats of it are
+taken out of the typing box, so the lesson can go on with the next word. The
+hint is then sent again, or the display would ask for `*` to undo the repeat.
 
 If Typey Type reveals a hint only after a misstroke, that stroke came before
 the hint, so the display starts at the first stroke rather than at `*`.
@@ -126,5 +132,6 @@ With Plover's Python; the `_qt` ones need a display:
 ```bash
 python3 test/test_hints.py
 python3 test/test_hints_qt.py
+python3 test/test_userscript.py  # needs Chrome
 python3 test/test_live_qt.py
 ```

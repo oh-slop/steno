@@ -6,6 +6,7 @@
     GET /hints          follow the hint: a line of JSON for now, then one each
                         time it is set or moves on (see hint_feed.py); blank
                         lines in between only keep the connection alive
+    GET /typey-type-hints.user.js  the userscript, to install or update it
 
 It listens on this computer only, while a stroke display is open.
 """
@@ -17,6 +18,7 @@ import re
 import socketserver
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 from plover import log
@@ -27,6 +29,7 @@ from plover_svg_layout_display.hint_feed import feed
 PORT = 7537  # "PLFR" on a phone keypad
 GUI_TIMEOUT = 2  # seconds
 KEEP_ALIVE = 1  # seconds
+USERSCRIPT = Path(__file__).parent.parent / "typey-type-hints.user.js"  # in a checkout
 
 
 def parse_hint(query):
@@ -83,7 +86,10 @@ class HintServer:
                 self.reply(204)
 
             def do_GET(self):
-                if urlsplit(self.path).path != "/hints":
+                path = urlsplit(self.path).path
+                if path == "/" + USERSCRIPT.name:
+                    return self.send_userscript()
+                if path != "/hints":
                     return self.reply(404, "not found: try /hints")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/x-ndjson")
@@ -100,6 +106,18 @@ class HintServer:
                     pass  # the client left
                 finally:
                     feed.unsubscribe(events)
+
+            def send_userscript(self):
+                try:
+                    body = USERSCRIPT.read_bytes()
+                except OSError:
+                    return self.reply(404, "the userscript is only in a checkout")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(body)
 
             def reply(self, status, message=""):
                 body = (message + "\n").encode() if message else b""
