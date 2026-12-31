@@ -5,8 +5,12 @@ Gemini packets are as captured from the Georgi with
 `cat /dev/cu.usbmodem02 | xxd -c 6`.
 """
 
+import json
+import tempfile
 import threading
 import time
+from pathlib import Path
+from types import SimpleNamespace
 
 from plover import system
 from plover.config import DEFAULT_SYSTEM_NAME
@@ -15,7 +19,9 @@ from plover.machine.plover_hid import STENO_KEY_CHART
 from plover.registry import registry
 
 from plover_georgi_incremental import GeorgiIncremental, decode_packet, split_final
+from plover_georgi_incremental import hid_live
 from plover_georgi_incremental.hid_live import PloverHidLive
+from plover_georgi_incremental.recorder import Recorder
 
 registry.update()
 system.setup(DEFAULT_SYSTEM_NAME)
@@ -208,6 +214,126 @@ def test_hid_first_up():
                                 first_up_chord_send=True)
     assert strokes == ["S-T-", "T--E"]
     assert previews == [("S-T-", False), ("S-T-", True), ("T--E", False), ("T--E", True)]
+
+
+# --- recording ---------------------------------------------------------------
+
+def make_recorder(**options):
+    """A recorder in a new folder, and the list of its changes."""
+    changes = []
+    folder = Path(tempfile.mkdtemp()) / "recordings"
+    return Recorder(changes.append, folder=folder, **options), changes
+
+
+def recorded(recorder):
+    files = list(recorder._folder.glob("*.jsonl"))
+    assert len(files) == 1, files
+    return [json.loads(line) for line in files[0].read_text().splitlines()]
+
+
+def test_recording_a_stroke():
+    recorder, changes = make_recorder()
+    recorder.machine_started(240)
+    recorder.start()
+    recorder.start()  # nothing more
+    original, hid_live.recorder = hid_live.recorder, recorder
+    try:
+        run_hid(["S1-"], ["S1-", "T-"], [])
+    finally:
+        hid_live.recorder = original
+    recorder.machine_started(300)
+    recorder.stop()
+    recorder.stop()
+    recorder.keys(1)  # not recorded any more
+    assert changes == [True, False]
+    events = [e for e in recorded(recorder) if "hint" not in e]
+    assert [e.get("idle", e.get("keys")) for e in events] == [240, ["S1-"], ["S1-", "T-"], [], 300]
+    times = [e["t"] for e in events]
+    assert times == sorted(times) and abs(times[-1] - time.monotonic()) < 5
+
+
+def test_recording_hints():
+    from plover_svg_layout_display.hint_feed import HintFeed
+    from plover_svg_layout_display import hint_feed
+    original, hint_feed.feed = hint_feed.feed, HintFeed()
+    try:
+        recorder, _ = make_recorder()
+        recorder.machine_started(240)
+        recorder.start()
+        time.sleep(0.05)
+        hint_feed.feed.publish(["T-"], [["T-"], ["K-"]])
+        time.sleep(0.1)
+        recorder.stop()
+    finally:
+        hint_feed.feed = original
+    assert [e["hint"] for e in recorded(recorder) if "hint" in e] == [[], ["T-"]]
+
+
+def test_recording_stops_by_itself():
+    recorder, changes = make_recorder(max_hours=0.5 / 3600)
+    recorder.machine_started(240)
+    recorder.start()
+    assert recorder.active
+    time.sleep(2.5)
+    assert not recorder.active and changes == [True, False]
+
+
+def test_recording_needs_plover_hid_live():
+    recorder, changes = make_recorder()
+    recorder.start()
+    recorder.machine_started(240)
+    recorder.machine_stopped()
+    recorder.start()
+    assert not recorder.active and changes == []
+
+
+def test_record_commands():
+    from plover_georgi_incremental import recorder as module
+    commands = {c: registry.get_plugin("command", c).obj
+                for c in ("record_start", "record_stop", "record_toggle")}
+    original = module.recorder
+    module.recorder, changes = make_recorder()
+    try:
+        module.recorder.machine_started(240)
+        for name in ("start", "stop", "toggle", "toggle"):
+            commands["record_" + name](None, "")
+    finally:
+        module.recorder = original
+    assert changes == [True, False, True, False]
+
+
+def test_record_sign_on_tray_icon():
+    from PySide6.QtWidgets import QApplication
+    from plover.gui_qt.trayicon import TrayIcon
+    from plover_georgi_incremental import tray
+    app = QApplication.instance() or QApplication([])
+    icon = TrayIcon()
+    shown = []
+    icon._enabled = True  # without putting it in the menu bar
+    icon._trayicon = SimpleNamespace(setIcon=shown.append, setToolTip=lambda text: None)
+    window = SimpleNamespace(_trayicon=icon)
+    plain = dict(icon._state_icons)
+    icon.update_machine_state("Plover HID Live", "connected")
+    tray.set_recording([SimpleNamespace(), window], True)
+    signs = icon._state_icons
+    assert set(signs) == set(plain)
+    assert all(i.isMask() and not i.pixmap(22, 22).isNull() for i in signs.values())
+    icon.update_output(True)
+    tray.set_recording([window], False)
+    assert [i.cacheKey() for i in shown] == [i.cacheKey() for i in (
+        plain["disabled"], signs["disabled"], signs["enabled"], plain["enabled"])]
+    # From another thread, through the event loop.
+    calls = []
+    original, tray.set_recording = tray.set_recording, lambda widgets, on: calls.append(
+        (on, threading.current_thread() is threading.main_thread()))
+    try:
+        thread = threading.Thread(target=tray.show_recording, args=(True,))
+        thread.start()
+        thread.join()
+        app.processEvents()
+    finally:
+        tray.set_recording = original
+    assert calls == [(True, True)]
 
 
 if __name__ == "__main__":

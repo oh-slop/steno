@@ -18,6 +18,19 @@ own keymaps, so no keymap setup is needed.
   when the last key is released. Set the port to the Georgi's serial port
   (`/dev/cu.usbmodem…`).
 
+## Recording
+
+`{PLOVER:RECORD_START}`, `{PLOVER:RECORD_STOP}` and `{PLOVER:RECORD_TOGGLE}` turn
+recording of key timings on and off, with Plover HID Live. A disc in a ring on
+Plover's tray icon shows it is on. It stops after 24 hours or when Plover quits,
+and is always off when Plover starts.
+
+Everything written on the steno machine is recorded, even while Plover's output
+is off, along with the hints of the SVG display. The files are in
+`../../recordings`, which git ignores; `../../bin/stroke-timing` reads them.
+
+## Installation
+
 Install with `../../bin/link-plugins`, restart Plover, and choose the machine
 in Configure → Machine.
 

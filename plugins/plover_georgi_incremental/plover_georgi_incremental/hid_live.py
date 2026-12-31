@@ -20,6 +20,7 @@ from queue import Empty
 from plover import log
 from plover.machine.plover_hid import STENO_KEY_CHART, InvalidReport, PloverHid
 
+from plover_georgi_incremental.recorder import recorder
 from plover_georgi_incremental.visualizers import Visualizers
 
 
@@ -40,10 +41,12 @@ class PloverHidLive(PloverHid):
 
     def start_capture(self):
         self._visualizers.start()
+        recorder.machine_started(self._params["release_idle_ms"])
         super().start_capture()
 
     def stop_capture(self):
         super().stop_capture()
+        recorder.machine_stopped()
         self._visualizers.stop()
 
     def _actions(self, key_state):
@@ -102,6 +105,7 @@ class PloverHidLive(PloverHid):
             released = down & ~current
             if pressed or released:
                 last_change = time.monotonic()
+                recorder.keys(current)
             if first_up:
                 if released and not sent_first_up:
                     self._send(down)

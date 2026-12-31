@@ -13,6 +13,10 @@
 `bin/link-plugins` makes `/Applications/Plover.app` load the plugins from here,
 however it is started; no `PYTHONPATH` is needed. Then restart Plover.
 
+To tune the release delay, record key timings with `{PLOVER:RECORD_START}` and
+`{PLOVER:RECORD_STOP}` (see `plugins/plover_georgi_incremental`), then run
+`bin/stroke-timing` on the file in `recordings/`.
+
 ## Firmware
 
 ```bash
