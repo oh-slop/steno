@@ -1,0 +1,26 @@
+#!/bin/bash
+# Update main.trac, the branch that holds the submodules' history (git-subtrac).
+# Run it after committing a new submodule commit, then: git push origin main main.trac
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+# every commit that a submodule path was ever pinned to: pins <repo> <rev> <path>
+pins() {
+  git -C "$1" rev-list --full-history "$2" -- "$3" | while read -r c; do
+    git -C "$1" ls-tree "$c" -- "$3"
+  done | awk '$2 == "commit" {print $3}' | sort -u
+}
+
+# Not stored: qmk (over 500 MB; it lives in its fork), and the shallow
+# lapwing-for-beginners inside plover-svg-visualizer (it comes from upstream).
+exclude=$(pins . main qmk)
+for s in plover plover-svg-visualizer plover-terminal-visualizer; do
+  for c in $(pins . main $s); do
+    git cat-file -e "$c^{commit}" 2>/dev/null || git fetch -q --no-tags "./$s" "$c"
+    if [ $s = plover-svg-visualizer ]; then
+      exclude+=" $(pins . "$c" lapwing-for-beginners)"
+    fi
+  done
+done
+
+git subtrac $(printf -- '-x %s ' $exclude) update

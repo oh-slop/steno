@@ -1,12 +1,12 @@
 [submodule "plover"]
 	path = plover
-	url = https://github.com/opensteno/plover
+	url = ./
 [submodule "plover-svg-visualizer"]
 	path = plover-svg-visualizer
-	url = https://github.com/ohAitch/plover-svg-visualizer
+	url = ./
 [submodule "plover-terminal-visualizer"]
 	path = plover-terminal-visualizer
-	url = https://github.com/ohAitch/plover-terminal-visualizer
+	url = ./
 [submodule "qmk"]
 	path = qmk
 	url = https://github.com/ohAitch/qmk_firmware
