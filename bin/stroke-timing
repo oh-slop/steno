@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Timings from bin/record-strokes, for choosing Plover HID Live's
+"Drop released keys after": bin/stroke-timing [--idle MS] [--json] FILE...
+
+--idle is the setting in use while recording (default 500).
+
+Strokes are sorted into:
+  clean      neither of the others
+  in-flight  a key was let go and dropped, by a pause of --idle or more
+             while other keys were held
+  starred    taken back with * afterwards (even if also fixed in flight)
+"""
+
+import argparse
+import json
+import statistics
+
+KINDS = ("clean", "in-flight", "starred")
+STAR = {"*1", "*2", "*3", "*4"}
+
+
+def read_strokes(lines):
+    """Lists of (time, set of keys held), each from first press to all up."""
+    strokes, current = [], []
+    for line in lines:
+        event = json.loads(line)
+        keys = frozenset(event["keys"])
+        if current or keys:
+            current.append((event["t"], keys))
+        if current and not keys:
+            strokes.append(current)
+            current = []
+    return strokes
+
+
+def measure(events, idle):
+    """Timings of one stroke, in ms."""
+    chord, down = set(), frozenset()
+    first_release = last_press = None
+    gaps = []  # waits with some keys let go and others held
+    dropped, added_after_release = set(), False
+    for (t, keys), following in zip(events, events[1:] + [None]):
+        if keys - down:
+            last_press = t
+            added_after_release |= first_release is not None
+        if down - keys and first_release is None:
+            first_release = t
+        chord |= keys
+        down = keys
+        if following and keys and chord != keys:
+            gap = (following[0] - t) * 1000
+            gaps.append(gap)
+            if gap >= idle:
+                dropped |= chord - keys
+                chord = set(keys)
+    start, end = events[0][0], events[-1][0]
+    return {
+        "t": start,
+        "keys": sorted(chord),
+        "dropped": sorted(dropped - chord),
+        "size": len(set().union(*(k for _, k in events))),
+        "press_to_release": (end - start) * 1000,
+        "press_spread": (last_press - start) * 1000,
+        "release_spread": (end - first_release) * 1000,
+        "longest_wait": max(gaps, default=0),
+        "added_after_release": added_after_release,
+        "not_steno": any("X26" in k for _, k in events),
+    }
+
+
+def classify(strokes):
+    """Set each stroke's kind; leaves out * strokes and the keyboard's own layers."""
+    kept, undoable = [], []
+    for s in strokes:
+        if s["not_steno"]:
+            continue
+        if s["keys"] and set(s["keys"]) <= STAR:
+            if undoable:
+                undoable.pop()["kind"] = "starred"
+            continue
+        s["kind"] = "in-flight" if s["dropped"] else "clean"
+        kept.append(s)
+        undoable.append(s)
+    return kept
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("files", nargs="+")
+    parser.add_argument("--idle", type=float, default=500)
+    parser.add_argument("--json", action="store_true", help="print every stroke instead")
+    args = parser.parse_args()
+
+    strokes = []
+    for name in args.files:
+        with open(name) as f:
+            strokes += classify([measure(e, args.idle) for e in read_strokes(f)])
+    if args.json:
+        for s in strokes:
+            print(json.dumps(s))
+        return
+
+    metrics = ("press_to_release", "press_spread", "release_spread", "longest_wait")
+    for kind in KINDS:
+        of_kind = [s for s in strokes if s["kind"] == kind]
+        several = [s for s in of_kind if s["size"] > 1]
+        print(f"{kind}: {len(of_kind)} strokes, {len(several)} of several keys")
+        for m in metrics if several else ():
+            v = sorted(s[m] for s in several)
+            at = lambda q: v[min(len(v) - 1, int(q * len(v)))]
+            print(f"  {m:17} median {statistics.median(v):5.0f}  90% {at(.9):5.0f}"
+                  f"  99% {at(.99):5.0f}  max {v[-1]:5.0f} ms")
+    clean = [s for s in strokes if s["kind"] == "clean" and s["size"] > 1]
+    if clean:
+        print("clean strokes that would have lost keys, by delay:")
+        for ms in range(100, int(args.idle) + 1, 50):
+            n = sum(s["longest_wait"] >= ms for s in clean)
+            print(f"  {ms:4} ms  {n:4}  {100 * n / len(clean):5.1f}%")
+
+
+if __name__ == "__main__":
+    main()
