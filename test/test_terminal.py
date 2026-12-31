@@ -346,14 +346,23 @@ def test_client_waits_and_reconnects():
         read_until(waiting)  # Started before Plover.
         for restart in range(2):
             server.start()
-            read_until(lambda text: text.count("[English Stenotype]") == restart + 1)
-            assert "waiting" not in screen.text, repr(screen.text)
+            read_until(lambda text: "waiting" not in text)
+            if restart == 0:
+                read_until(lambda text: "[English Stenotype]" in text)
+            while not server.engine_count:
+                time.sleep(0.01)
             server.send(TEFT, False)
             read_until(lambda text: text.count("test") == restart + 1)
+            # The system is named once, as it stays the same.
+            assert screen.text.count("[English Stenotype]") == 1, repr(screen.text)
             server.stop()
             read_until(waiting)
             # On its own line, and what was there stays.
             assert screen.text.splitlines()[-2].endswith("test"), repr(screen.text)
+        with open(os.path.join(os.path.dirname(path), "plover.cfg"), "w") as f:
+            f.write("[System]\nname = Lapwing\n\n[System: Lapwing]\ndictionaries = []\n")
+        server.start()
+        read_until(lambda text: text.endswith("[Lapwing]\n"))
         assert process.poll() is None
         process.send_signal(signal.SIGINT)
         assert process.wait(5) == 0

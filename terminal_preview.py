@@ -14,6 +14,7 @@ Needs only the standard library: any Python 3 will do.
 """
 
 import os
+import re
 import select
 import shutil
 import signal
@@ -26,6 +27,8 @@ DEFAULT_SOCKET = os.path.expanduser(
 
 
 RETRY_SECONDS = 0.5
+# The line that names the system, which each preview engine starts with.
+SYSTEM_LINE = re.compile(rb"^\[(?!cannot load )([^\]\r\n]+)\]\r\n", re.MULTILINE)
 
 
 class StdinClosed(Exception):
@@ -39,6 +42,9 @@ class Preview:
         self.stdin = sys.stdin.fileno()
         self.out = sys.stdout.buffer
         self.at_line_start = True
+        self.system = None  # as last shown
+        self.line = b""  # the unfinished line, or what is held back of it
+        self.greeting = False  # before the engine has named its system
 
     def write(self, data):
         self.out.write(data)
@@ -84,8 +90,27 @@ class Preview:
             self.write(b"\r\x1b[K")
             self.at_line_start = True
 
+    def receive(self, data):
+        """Write what the engine sent, but not a system name already shown."""
+        self.line += data
+        if self.greeting:
+            if b"\n" not in self.line:
+                return
+            match = SYSTEM_LINE.search(self.line)
+            data, known = self.line, self.system
+            if match:
+                self.greeting = False
+                if match[1] == known:
+                    data = data[:match.start()] + data[match.end():]
+        for match in SYSTEM_LINE.finditer(self.line):
+            self.system = match[1]
+        self.line = self.line[self.line.rfind(b"\n") + 1:]
+        if data:
+            self.write(data)
+
     def show(self):
         """Show the preview until the connection closes."""
+        self.line, self.greeting = b"", True
         self.send_size()
         while True:
             readable, _, _ = select.select([self.sock, self.stdin], [], [])
@@ -98,7 +123,7 @@ class Preview:
                     data = b""
                 if not data:
                     break
-                self.write(data)
+                self.receive(data)
         self.sock.close()
         self.sock = None
 

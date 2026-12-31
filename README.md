@@ -21,7 +21,8 @@ doesn't mix with the preview. It also sends the terminal's size (a line
 `ROWS COLS`) at the start and on every resize, so lines wrap to fit;
 without it they wrap at 60 columns. When Plover closes or is not running yet,
 it shows `[waiting for Plover...]` and connects once Plover is there, so it
-can stay open across restarts. Plain `nc -U` works too, but keep the
+can stay open across restarts; it names the system again only if it changed.
+Plain `nc -U` works too, but keep the
 window unfocused.
 
 Each connection starts its own **preview engine**, a separate process with
