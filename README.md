@@ -14,7 +14,8 @@
 
 `plover` and the two visualizers are stored in this repository too: the branch
 `main.trac`, made by [git-subtrac](https://github.com/apenwarr/git-subtrac),
-holds their history, so their submodule URL is `./`. After committing a new
+holds their history, so their submodule URL is `./`. So is `typey-type`, inside
+`plover-svg-visualizer`. After committing a new
 submodule commit here, run
 
 ```bash

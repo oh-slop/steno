@@ -13,14 +13,25 @@ pins() {
 
 # Not stored: qmk (over 500 MB; it is plain upstream), and the shallow
 # lapwing-for-beginners inside plover-svg-visualizer (it comes from upstream).
+# typey-type, also inside it, is stored, but not its typey-type-data.
 exclude=$(pins . main qmk)
+typey=
 for s in plover plover-svg-visualizer plover-terminal-visualizer; do
   for c in $(pins . main $s); do
     git cat-file -e "$c^{commit}" 2>/dev/null || git fetch -q --no-tags "./$s" "$c"
     if [ $s = plover-svg-visualizer ]; then
       exclude+=" $(pins . "$c" lapwing-for-beginners)"
+      for t in $(pins . "$c" typey-type); do
+        git cat-file -e "$t^{commit}" 2>/dev/null ||
+          git fetch -q --no-tags ./plover-svg-visualizer/typey-type "$t"
+        typey+=" $t"
+      done
     fi
   done
+done
+
+for t in $(printf '%s\n' $typey | sort -u); do
+  exclude+=" $(pins . "$t" typey-type-data)"
 done
 
 git subtrac $(printf -- '-x %s ' $exclude) update
