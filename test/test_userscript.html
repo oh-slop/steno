@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- Tests typey-type-hints.user.js, each on a page of its own like Typey
-     Type's. Run by test_userscript.py, or open it in a browser. -->
+     Type's. Run by test_userscript.py, which fills in the zip. -->
 <meta charset="utf-8">
 <pre id="log"></pre>
 <script>
@@ -50,7 +50,180 @@ async function open({ last, next, hint }) {
   return test;
 }
 
+// A page like Typey Type's custom lesson, with the parts of its App that the
+// script uses, with LESSONS to load from a zip.
+const ZIP = "@ZIP@"; // filled in by test_userscript.py
+// The words of 5-cvc that TPKW,PLBG picks, and one that it doesn't.
+const LESSON_STROKES = ("POL TUG TAP KEG PUG KAB TOP TOL KAP TAG KUP PAP KOG PUB PAL WOP WEL WAG WEG WEB " +
+  "KUB TEL POP TUB KUL PEG WAB KOP PUL PUP TAB PEP TEUP TEUL KEUP KEUL PEUP PEUL PEUG WEUL WEUG STKPWAO").split(" ");
+const LESSONS = {
+  "5-a": "poll\tPOL\ntug\tTUG\nzoo\tSTKPWAO\ncap\tKAP\n",
+  "10-b": "pop\tPOP\ntop\tTOP\ntub\tTUB\npub\tPUB\ntell\tTEL\npeg\tPEG\ntag\tTAG\n" +
+    "cab\tKAB\ncop\tKOP\ncull\tKUL\ncog\tKOG\nwell\tWEL\nweb\tWEB\nwag\tWAG\nzoo\tSTKPWAO\n",
+  "5-test": "x\tX\n",
+};
+
+async function openLesson({ hash = "", plover = true, settings = {} }) {
+  const frame = document.createElement("iframe");
+  frame.srcdoc = `<div id="root"><div id="bar"></div><textarea id="your-typed-text"></textarea></div>`;
+  document.body.append(frame);
+  await new Promise((done) => (frame.onload = done));
+  const window = frame.contentWindow;
+  const page = window.document;
+  window.location.hash = hash;
+  class Zipper { constructor(items) { this.items = items; } }
+  class App {
+    props = { revisionMode: false, userSettings: { sortOrder: "sortOff", repetitions: 3, ...settings } };
+    state = { customLessonMaterial: "", lesson: { path: "/typey-type/lessons/custom" } };
+    setState(state) { this.state = { ...this.state, ...state }; }
+    setupLesson(props) {
+      const state = { ...this.state, ...props };
+      const lesson = (state.lesson = { ...state.lesson });
+      lesson.presentedMaterial = Array(this.props.userSettings.repetitions).fill(lesson.sourceMaterial).flat();
+      lesson.newPresentedMaterial = new Zipper(lesson.presentedMaterial);
+      this.setState(state);
+    }
+    created = 0;
+    createCustomLesson({ target: { value } }) {
+      this.created++;
+      const sourceMaterial = value.split("\n").filter(Boolean).map((line) => {
+        const [phrase, stroke] = line.split("\t");
+        return { phrase, stroke };
+      });
+      this.setupLesson({
+        customLessonMaterial: value,
+        lesson: { path: "/typey-type/lessons/custom", sourceMaterial },
+      });
+    }
+  }
+  const app = new App();
+  page.querySelector("#root").__reactContainer$test =
+    { stateNode: { current: { child: { sibling: null, child: { stateNode: app } } } } };
+  const test = {
+    window, app, plover, gets: 0,
+    menu: () => page.querySelector("#lapwing-lessons"),
+    draw() { // the bar is drawn anew
+      page.querySelector("#bar").innerHTML =
+        `<a href="/typey-type/lessons/custom/setup">Edit custom lesson</a><a>Restart</a>`;
+    },
+    words: () => app.state.lesson.presentedMaterial?.map((item) => item.phrase),
+  };
+  window.GM_xmlhttpRequest = ({ method, onload, onerror }) => {
+    if (method !== "GET") return;
+    test.gets++;
+    const response = Uint8Array.from(atob(ZIP), (c) => c.charCodeAt()).buffer;
+    setTimeout(() => (test.plover ? onload({ status: 200, response }) : onerror()));
+  };
+  const script = page.createElement("script");
+  script.src = new URL("../typey-type-hints.user.js", location).href;
+  page.body.append(script);
+  await new Promise((done) => (script.onload = done));
+  test.draw();
+  await sleep(200);
+  return test;
+}
+
+// Whether an order keeps shuffle.py's rules, given [phrase, left, right]s.
+function checkOrder(order, words, times, gap) {
+  order.forEach((word, i) => {
+    const before = order[i - 1];
+    if (!before) return;
+    const same = i % 2 ? "left" : "right", other = i % 2 ? "right" : "left";
+    if (word[same] !== before[same] || word[other] === before[other]) {
+      throw new Error(`${i}: ${before.stroke} then ${word.stroke}`);
+    }
+    if (order.slice(Math.max(0, i - gap), i).includes(word)) throw new Error(`${word.stroke} again`);
+  });
+  const uneven = words.map((word) => order.filter((other) => other === word).length - times);
+  if (uneven.some((n) => Math.abs(n) > 1)) throw new Error(`uneven: ${uneven}`);
+  return uneven.filter(Boolean).length;
+}
+
 const tests = {
+  async "alternating keeps its rules"() {
+    const { window } = await openLesson({});
+    const lapwing = window.eval("lapwing");
+    const strokes = lapwing.pattern("tpkw,PLBG");
+    const all = LESSON_STROKES.map((stroke) => {
+      const [, left, right] = strokes.exec(stroke) ?? [];
+      return { stroke, left, right };
+    }).filter((word) => word.left);
+    equal(all.length, 41);
+    for (const times of [1, 2, 3, 5]) {
+      for (let i = 0; i < 10; i++) {
+        const order = lapwing.alternate(all, times);
+        const uneven = checkOrder(order, all, times, 6); // nearly always 8
+        if (uneven > 4) throw new Error(`${uneven} uneven words`);
+      }
+    }
+    const few = all.filter((word) => /^(TOP|TOL|POP|POL)$/.test(word.stroke));
+    checkOrder(lapwing.alternate(few, 3), few, 3, 0); // too few for the gap
+    equal(lapwing.alternate(all.filter((word) => word.left === "T"), 3), null);
+  },
+  async "the address loads a lesson, once"() {
+    const page = await openLesson({ hash: "lapwing=5-a" });
+    equal([page.app.created, page.app.state.customLessonMaterial], [1, LESSONS["5-a"]]);
+    page.draw(); // the lesson ended
+    await sleep(100);
+    equal([page.app.created, !!page.menu()], [1, true]);
+    page.window.location.hash = "lapwing=10-b";
+    await sleep(100);
+    equal([page.app.created, page.app.state.customLessonMaterial], [2, LESSONS["10-b"]]);
+    equal(page.gets, 1);
+  },
+  async "opening the menu lists the lessons"() {
+    const page = await openLesson({});
+    equal([page.gets, page.app.created], [0, 0]);
+    page.menu().open = true;
+    await sleep(100);
+    const buttons = [...page.menu().querySelectorAll("li a")];
+    equal(buttons.map((a) => a.textContent), ["5-a", "5-test", "10-b"]);
+    page.window.location.hash = buttons[0].hash; // a click would leave the test
+    await sleep(100);
+    equal([page.app.created, page.menu().open], [1, false]);
+    equal(page.menu().querySelector("[aria-current]").textContent, "5-a");
+  },
+  async "alternate replaces Random, and only that"() {
+    const hash = "lapwing=10-b&alternate=TPKW,PLBG";
+    const off = await openLesson({ hash });
+    equal([off.words().length, off.words().slice(0, 3)], [42, ["pop", "top", "tub"]]);
+    const page = await openLesson({ hash, settings: { sortOrder: "sortRandom", repetitions: 4 } });
+    const strokes = page.window.eval("lapwing").pattern("TPKW,PLBG");
+    const order = () => page.app.state.lesson.presentedMaterial.map(({ stroke }) => {
+      const [, left, right] = strokes.exec(stroke);
+      return { stroke, left, right };
+    });
+    const check = () => order().forEach((word, i, all) => {
+      if (i && (all[i - 1].left === word.left) !== (i % 2 === 1)) throw new Error(`at ${i}`);
+    });
+    check();
+    if (Math.abs(order().length - 56) > 4) throw new Error(`${order().length} words`);
+    equal(page.app.state.lesson.newPresentedMaterial.items.length, order().length);
+    const first = page.words();
+    page.app.setupLesson(); // Restart
+    check();
+    if (first.join() === page.words().join()) throw new Error("the same order again");
+    page.window.location.hash = "lapwing=10-b";
+    await sleep(100);
+    equal(page.words().length, 60); // all words, in Typey Type's own order
+  },
+  async "problems are shown in the menu"() {
+    const page = await openLesson({ hash: "lapwing=5-a", plover: false });
+    const message = () => page.menu().querySelector("[role=status]").textContent;
+    equal([page.menu().open, message()], [true, "Open Plover's stroke display to get the lessons."]);
+    page.plover = true;
+    page.menu().open = false;
+    await sleep(50);
+    page.menu().open = true;
+    await sleep(150);
+    equal([page.app.created, message()], [1, ""]);
+    page.window.location.hash = "lapwing=99-x";
+    await sleep(100);
+    equal([page.app.created, message()], [1, "There's no lesson 99-x."]);
+    page.window.location.hash = "lapwing=5-a&alternate=no";
+    await sleep(100);
+    equal(message(), "alternate=no isn't like TPKW,PLBG");
+  },
   async "a deleted repeat sends the hint again"() {
     const page = await open({ last: "cat ", next: "dog ", hint: "TKOG" });
     equal(page.posts, ["TKOG"]);

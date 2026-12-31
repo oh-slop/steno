@@ -3,11 +3,16 @@
 Run with Plover's Python: python3 test/test_hints.py
 """
 
+import io
+import tempfile
+import zipfile
+from pathlib import Path
+
 from plover import system
 from plover.config import DEFAULT_SYSTEM_NAME
 from plover.registry import registry
 
-from plover_svg_layout_display.hint_server import parse_hint
+from plover_svg_layout_display.hint_server import parse_hint, zip_lessons
 from plover_svg_layout_display.hints import (
     ERR_HUE,
     HINT_HUE,
@@ -75,6 +80,16 @@ def test_parse_hint():
         except ValueError:
             continue
         raise AssertionError((bad, outline))
+
+
+def test_zip_lessons():
+    with tempfile.TemporaryDirectory() as folder:
+        assert zip_lessons(Path(folder)) is None
+        Path(folder, "5-cvc.txt").write_text("poll\tPOL\n")
+        Path(folder, "notes.md").write_text("")
+        with zipfile.ZipFile(io.BytesIO(zip_lessons(Path(folder)))) as archive:
+            assert archive.namelist() == ["5-cvc.txt"]
+            assert archive.read("5-cvc.txt") == b"poll\tPOL\n"
 
 
 def test_hues_keep_lightness_and_chroma():

@@ -125,6 +125,24 @@ hint is then sent again, or the display would ask for `*` to undo the repeat.
 If Typey Type reveals a hint only after a misstroke, that stroke came before
 the hint, so the display starts at the first stroke rather than at `*`.
 
+### Lapwing lessons in Typey Type
+
+The userscript also loads the practice lessons of
+[Lapwing for Beginners](https://github.com/aerickt/lapwing-for-beginners) as
+custom lessons: from **Lapwing lessons**, next to "Edit custom lesson", or by
+address, such as
+<https://didoesdigital.com/typey-type/lessons/custom#lapwing=6-test> for
+`practice/6-test.txt`. They come from the display, as
+<http://plover.localhost:7537/lapwing-practice.zip>, so it must be open; get
+them with `git submodule update --init`.
+
+`#lapwing=5-cvc&alternate=TPKW,PLBG` keeps only the words with these left and
+right consonants. With **Sort** on Random, the hands then take turns: one word
+changes the right consonants, the next the left. Each word comes as often as
+**Repetitions** says, a few once more or less if the order needs it, and stays
+away for 8 words if possible. If the words can't alternate, the menu says so and
+the order is only random; a low word limit makes that likelier.
+
 ### Test
 
 With Plover's Python; the `_qt` ones need a display:

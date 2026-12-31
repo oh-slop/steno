@@ -1,0 +1,4 @@
+[submodule "lapwing-for-beginners"]
+	path = lapwing-for-beginners
+	url = https://github.com/aerickt/lapwing-for-beginners
+	shallow = true

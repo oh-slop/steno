@@ -7,16 +7,19 @@
                         time it is set or moves on (see hint_feed.py); blank
                         lines in between only keep the connection alive
     GET /typey-type-hints.user.js  the userscript, to install or update it
+    GET /lapwing-practice.zip      Lapwing for Beginners' practice lessons
 
 It listens on this computer only, while a stroke display is open.
 """
 
 import concurrent.futures
+import io
 import json
 import queue
 import re
 import socketserver
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -29,7 +32,9 @@ from plover_svg_layout_display.hint_feed import feed
 PORT = 7537  # "PLFR" on a phone keypad
 GUI_TIMEOUT = 2  # seconds
 KEEP_ALIVE = 1  # seconds
-USERSCRIPT = Path(__file__).parent.parent / "typey-type-hints.user.js"  # in a checkout
+CHECKOUT = Path(__file__).parent.parent
+USERSCRIPT = CHECKOUT / "typey-type-hints.user.js"
+LESSONS = CHECKOUT / "lapwing-for-beginners" / "src" / "practice"  # a submodule
 
 
 def parse_hint(query):
@@ -45,6 +50,18 @@ def parse_hint(query):
     if not all(outline):
         raise ValueError("empty stroke in %r" % steno)
     return outline
+
+
+def zip_lessons(folder=None):
+    """The lessons (*.txt) in a folder as the bytes of a zip, or None if there are none."""
+    paths = sorted((folder or LESSONS).glob("*.txt"))
+    if not paths:
+        return None
+    file = io.BytesIO()
+    with zipfile.ZipFile(file, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in paths:
+            archive.write(path, path.name)
+    return file.getvalue()
 
 
 class _Server(ThreadingHTTPServer):
@@ -89,6 +106,8 @@ class HintServer:
                 path = urlsplit(self.path).path
                 if path == "/" + USERSCRIPT.name:
                     return self.send_userscript()
+                if path == "/lapwing-practice.zip":
+                    return self.send_lessons()
                 if path != "/hints":
                     return self.reply(404, "not found: try /hints")
                 self.send_response(200)
@@ -112,8 +131,17 @@ class HintServer:
                     body = USERSCRIPT.read_bytes()
                 except OSError:
                     return self.reply(404, "the userscript is only in a checkout")
+                self.send_file("text/javascript; charset=utf-8", body)
+
+            def send_lessons(self):
+                body = zip_lessons()
+                if body is None:
+                    return self.reply(404, "no lessons: run git submodule update --init")
+                self.send_file("application/zip", body)
+
+            def send_file(self, content_type, body):
                 self.send_response(200)
-                self.send_header("Content-Type", "text/javascript; charset=utf-8")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
