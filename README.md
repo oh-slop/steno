@@ -100,6 +100,15 @@ Backspace, still count until `*` or the next request.
 Stroking `#` clears the hint too. Keys that were just released keep their
 look until the next press. With no hint showing, nothing is marked wrong.
 
+To follow the hint from another program, such as a recorder:
+
+```bash
+curl -N http://localhost:7537/hints
+```
+
+It prints a line of JSON for the hint now, and one each time the hint is set
+or moves on to another stroke. It tells nothing about the keys pressed.
+
 ### Typey Type hints
 
 `typey-type-hints.user.js` is a userscript that sends the hint shown on

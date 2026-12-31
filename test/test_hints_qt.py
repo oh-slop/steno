@@ -3,6 +3,7 @@
 Needs a display and the SVG Layout Display plugin; run with Plover's
 Python: python3 test/test_hints_qt.py [PICTURE_DIR]
 """
+import json
 import os
 import re
 import site
@@ -276,9 +277,38 @@ assert looks() == dict.fromkeys(["lp", "ru", "rg"], "hint")
 assert post("/hint", port) == 204
 assert looks() == {}
 
+# Following the hint: the one now, then each change.
+assert post("/hint?TAL", port) == 204
+events = []
+
+
+def follow():
+    with urllib.request.urlopen("http://127.0.0.1:%d/hints" % port, timeout=5) as lines:
+        for line in lines:
+            if line.strip():
+                events.append(json.loads(line))
+    events.append("closed")
+
+
+threading.Thread(target=follow, daemon=True).start()
+wait_for(lambda: len(events) == 1)
+assert post("/hint?PUG%2FTAL", port) == 204
+press("PUG")
+release("PUG")
+press("KAT")
+release("KAT")  # wrong: * is due
+assert post("/hint", port) == 204
+wait_for(lambda: len(events) == 5)
+assert [sorted(e["hint"]) for e in events] == [
+    sorted(keys(s).steno_keys) if s else [] for s in ("TAL", "PUG", "TAL", "*", "")]
+assert ["outline" in e for e in events] == [True, True, False, False, True]
+assert len(events[1]["outline"]) == 2
+assert [e["t"] for e in events] == sorted(e["t"] for e in events)
+
 main_window.action.trigger()  # the menu item still closes it
 assert not main_window._active_dialogs
 wait_for(lambda: setup.hint_server is None)
+wait_for(lambda: events[-1] == "closed")
 assert post("/hint?TPAO", port) == "ConnectionRefusedError"
 main_window.action.trigger()  # and opening it again listens again
 wait_for(lambda: setup.hint_server is not None)

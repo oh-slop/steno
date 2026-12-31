@@ -3,11 +3,16 @@
     POST /hint?TPAO     hint a chord, in steno order; write # as %23
     POST /hint?TPAO/-T  hint an outline, one stroke after another
     POST /hint          clear the hint
+    GET /hints          follow the hint: a line of JSON for now, then one each
+                        time it is set or moves on (see hint_feed.py); blank
+                        lines in between only keep the connection alive
 
 It listens on this computer only, while a stroke display is open.
 """
 
 import concurrent.futures
+import json
+import queue
 import re
 import socketserver
 import threading
@@ -17,8 +22,11 @@ from urllib.parse import unquote, urlsplit
 from plover import log
 from plover.steno import Stroke
 
+from plover_svg_layout_display.hint_feed import feed
+
 PORT = 7537  # "PLFR" on a phone keypad
 GUI_TIMEOUT = 2  # seconds
+KEEP_ALIVE = 1  # seconds
 
 
 def parse_hint(query):
@@ -53,6 +61,8 @@ class HintServer:
     """
 
     def __init__(self, set_hint, port=None):
+        self._stopped = stopped = threading.Event()
+
         class Handler(BaseHTTPRequestHandler):
             timeout = 10  # drop clients that connect and send nothing
 
@@ -72,6 +82,25 @@ class HintServer:
                     return self.reply(409, "Show Hints is off in the display's settings")
                 self.reply(204)
 
+            def do_GET(self):
+                if urlsplit(self.path).path != "/hints":
+                    return self.reply(404, "not found: try /hints")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                events = feed.subscribe()
+                try:
+                    while not stopped.is_set():
+                        try:
+                            line = json.dumps(events.get(timeout=KEEP_ALIVE))
+                        except queue.Empty:
+                            line = ""
+                        self.wfile.write(line.encode() + b"\n")
+                except OSError:
+                    pass  # the client left
+                finally:
+                    feed.unsubscribe(events)
+
             def reply(self, status, message=""):
                 body = (message + "\n").encode() if message else b""
                 self.send_response(status)
@@ -90,5 +119,6 @@ class HintServer:
                          name="georgi-hints", daemon=True).start()
 
     def stop(self):
+        self._stopped.set()
         self._server.shutdown()
         self._server.server_close()

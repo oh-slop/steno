@@ -25,6 +25,7 @@ from concurrent.futures import Future
 from plover import log
 
 from plover_svg_layout_display import hints, options
+from plover_svg_layout_display.hint_feed import feed
 from plover_svg_layout_display.hint_server import HintServer
 
 # Class name of each tool window to update, and the method taking a Stroke.
@@ -193,7 +194,10 @@ class KeyLooks:
         """The chord `keys` was released."""
         self.released = True
         if options.enabled(self._tool, options.SHOW_HINTS):
+            before = self.hints.shown
             self.hints.release(keys)
+            if self.hints.shown != before:
+                feed.publish(self.hints.shown)
         if self._groups is not None:
             self.update_groups(self._groups)
 
@@ -205,6 +209,7 @@ class KeyLooks:
         if not options.enabled(self._tool, options.SHOW_HINTS):
             return False
         self.hints.set(outline)
+        feed.publish(self.hints.shown, outline or [])
         if self._groups is None:
             self._tool.on_stroke(())  # nothing pressed since the window opened
         else:
@@ -243,6 +248,8 @@ class KeyLooks:
         self._groups = list(group_ids)
         widget = self._widget
         if not options.enabled(self._tool, options.SHOW_HINTS):
+            if self.hints.shown:
+                feed.publish(None)
             self.hints.clear()
         chosen = None if widget.is_invalid else self._choose_looks(self._groups)
         if not chosen or all(look is None for _, look in chosen):
