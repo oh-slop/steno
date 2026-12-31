@@ -21,7 +21,8 @@ own keymaps, so no keymap setup is needed.
 ## Recording
 
 `{PLOVER:RECORD_START}`, `{PLOVER:RECORD_STOP}` and `{PLOVER:RECORD_TOGGLE}` turn
-recording of key timings on and off, with Plover HID Live. A disc in a ring on
+recording of key timings on and off, with Plover HID Live. So does Record
+Strokes in the Tools menu, which is checked while it is on. A disc in a ring on
 Plover's tray icon shows it is on. It stops after 24 hours or when Plover quits,
 and is always off when Plover starts.
 

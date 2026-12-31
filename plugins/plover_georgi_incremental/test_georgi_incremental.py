@@ -222,7 +222,12 @@ def make_recorder(**options):
     """A recorder in a new folder, and the list of its changes."""
     changes = []
     folder = Path(tempfile.mkdtemp()) / "recordings"
-    return Recorder(changes.append, folder=folder, **options), changes
+
+    def on_change(active, available):
+        if active != (changes[-1] if changes else False):
+            changes.append(active)
+
+    return Recorder(on_change, folder=folder, **options), changes
 
 
 def recorded(recorder):
@@ -356,13 +361,58 @@ def test_record_sign_on_tray_icon():
     original, tray.set_recording = tray.set_recording, lambda widgets, on: calls.append(
         (on, threading.current_thread() is threading.main_thread()))
     try:
-        thread = threading.Thread(target=tray.show_recording, args=(True,))
+        thread = threading.Thread(target=tray.show_recording, args=(True, True))
         thread.start()
         thread.join()
         app.processEvents()
     finally:
         tray.set_recording = original
     assert calls == [(True, True)]
+
+
+def test_record_menu_item():
+    from PySide6.QtWidgets import QApplication, QMainWindow, QMenu
+    from plover_georgi_incremental import recorder as module, tray
+    app = QApplication.instance() or QApplication([])
+    window = QMainWindow()
+    window._trayicon = None
+    menu = QMenu(window)
+    menu.setObjectName("menu_Tools")
+    menu.addAction("Lookup")
+    assert not tray.update_menu([SimpleNamespace()], False, True)  # no main window yet
+    recorder, changes = make_recorder()
+    recorder._on_change = tray.show_recording  # as in Plover
+    original, module.recorder = module.recorder, recorder
+    try:
+        recorder.machine_started(240, {})
+        app.processEvents()
+        action = menu.actions()[-1]
+        look = lambda: (action.isChecked(), action.isEnabled())
+        assert action.text() == "Record Strokes" and action.isCheckable()
+        assert look() == (False, True)
+        action.trigger()
+        app.processEvents()
+        assert recorder.active and look() == (True, True)
+        recorder.stop()  # by the stroke
+        app.processEvents()
+        assert look() == (False, True)
+        recorder.start()
+        app.processEvents()
+        assert look() == (True, True)
+        action.trigger()
+        app.processEvents()
+        assert not recorder.active and look() == (False, True)
+        recorder._folder = Path(__file__) / "not a folder"
+        action.trigger()  # cannot start, so not checked either
+        app.processEvents()
+        assert not recorder.active and look() == (False, True)
+        recorder.machine_stopped()
+        app.processEvents()
+        assert look() == (False, False)
+        assert len(menu.actions()) == 3  # added once, after a separator
+    finally:
+        module.recorder = original
+        window.deleteLater()
 
 
 if __name__ == "__main__":

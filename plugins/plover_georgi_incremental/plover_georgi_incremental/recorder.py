@@ -4,8 +4,9 @@
     {PLOVER:RECORD_STOP}    stop
     {PLOVER:RECORD_TOGGLE}  either
 
-It stops by itself after a day, or when Plover quits. Meanwhile Plover's
-tray icon has a record sign (see tray.py). Everything written on the steno
+So does Record Strokes in the Tools menu. It stops by itself after a day, or
+when Plover quits. Meanwhile Plover's tray icon has a record sign (see
+tray.py). Everything written on the steno
 machine is recorded, even while Plover's output is off. Only Plover HID Live
 can be recorded.
 
@@ -39,8 +40,8 @@ def recordings_dir():
 
 
 class Recorder:
-    def __init__(self, on_change=lambda active: None, folder=None, max_hours=MAX_HOURS):
-        self._on_change = on_change  # called on any thread
+    def __init__(self, on_change=lambda active, available: None, folder=None, max_hours=MAX_HOURS):
+        self._on_change = on_change  # called on any thread, locked
         self._folder = folder
         self._max_seconds = max_hours * 3600
         self._lock = threading.RLock()
@@ -51,6 +52,9 @@ class Recorder:
     def active(self):
         return self._file is not None
 
+    def _changed(self):
+        self._on_change(self.active, self._machine is not None)
+
     # --- from the machine ---
 
     def machine_started(self, idle, buttons):
@@ -58,11 +62,13 @@ class Recorder:
         with self._lock:
             self._machine = {"idle": idle, "buttons": buttons}
             self._write(self._machine)
+            self._changed()
 
     def machine_stopped(self):
         with self._lock:
             self._write({"keys": []})
             self._machine = None
+            self._changed()
 
     def keys(self, key_state):
         if self.active:
@@ -89,8 +95,8 @@ class Recorder:
             self._write(self._machine)
             threading.Thread(target=self._follow, args=(file,), name="georgi-recorder",
                              daemon=True).start()
-        log.info("recording strokes to %s", file.name)
-        self._on_change(True)
+            log.info("recording strokes to %s", file.name)
+            self._changed()
 
     def stop(self):
         with self._lock:
@@ -101,8 +107,8 @@ class Recorder:
                 file.close()
             except OSError:
                 pass
-        log.info("stopped recording strokes")
-        self._on_change(False)
+            log.info("stopped recording strokes")
+            self._changed()
 
     def toggle(self):
         self.stop() if self.active else self.start()
@@ -148,9 +154,9 @@ class Recorder:
                 feed.unsubscribe(hints)
 
 
-def _show(active):
+def _show(active, available):
     from plover_georgi_incremental.tray import show_recording
-    show_recording(active)
+    show_recording(active, available)
 
 
 recorder = Recorder(_show)
