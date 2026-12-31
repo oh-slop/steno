@@ -95,7 +95,9 @@ def test_invalid_packet_is_skipped():
 # --- Plover HID ------------------------------------------------------------
 
 def run_hid(*chords, **params):
-    """(strokes to Plover, previews) for reports with these keys down."""
+    """(strokes to Plover, previews) for reports with these keys down.
+
+    A number instead of keys is a pause, in seconds."""
     options = {k: v[0] for k, v in PloverHidLive.get_option_info().items()}
     machine = PloverHidLive({**options, "repeat_interval_ms": 5, **params})
     keymap = Keymap(PloverHidLive.get_keys(), system.KEYS + PloverHidLive.get_actions())
@@ -106,11 +108,14 @@ def run_hid(*chords, **params):
     machine._visualizers.display = lambda stroke, released=False: previews.append(
         ("".join(stroke.steno_keys), released))
     machine._visualizers.server = server
-    for keys in chords:
-        state = sum(1 << (63 - STENO_KEY_CHART.index(k)) for k in keys)
-        machine._report_queue.put(b"\x50" + state.to_bytes(8, "big"))
     thread = threading.Thread(target=machine.run)
     thread.start()
+    for keys in chords:
+        if isinstance(keys, float):
+            time.sleep(keys)
+            continue
+        state = sum(1 << (63 - STENO_KEY_CHART.index(k)) for k in keys)
+        machine._report_queue.put(b"\x50" + state.to_bytes(8, "big"))
     while not machine._report_queue.empty():
         time.sleep(0.005)
     time.sleep(0.03)
@@ -142,6 +147,60 @@ def test_hid_drops_chords_for_the_keyboards_own_layers():
     strokes, previews = run_hid(["T-"], ["T-", "X26"], ["X26"], [], ["K-"], [])
     assert strokes == ["K-"]
     assert previews == [("T-", False), ("", False), ("K-", False), ("K-", True)]
+
+
+def test_hid_drops_released_keys_after_a_pause():
+    strokes, previews = run_hid(["T-", "K-"], ["T-"], 0.3, ["T-", "-P"], [],
+                                release_idle_ms=100)
+    assert strokes == ["T--P"]
+    assert previews == [("T-K-", False), ("T-", False), ("T--P", False), ("T--P", True)]
+
+
+def test_hid_pause_restarts_with_each_change():
+    # 0.25 s after K is released, but never 0.4 s without a change.
+    strokes, _ = run_hid(["T-", "K-", "W-"], ["T-", "W-"], 0.15, ["T-"], 0.1, [],
+                         release_idle_ms=400)
+    assert strokes == ["T-K-W-"]
+
+
+def test_hid_pause_with_all_keys_held_or_none_changes_nothing():
+    strokes, previews = run_hid(["T-", "K-"], 0.2, [], 0.2, release_idle_ms=50)
+    assert strokes == ["T-K-"]
+    assert previews == [("T-K-", False), ("T-K-", True)]
+
+
+def test_hid_release_on_idle_can_be_turned_off():
+    strokes, _ = run_hid(["T-", "K-"], ["T-"], 0.2, [], release_idle_ms=0)
+    assert strokes == ["T-K-"]
+
+
+def test_hid_layer_chord_stays_dropped_after_a_pause():
+    strokes, _ = run_hid(["T-", "X26"], ["X26"], 0.2, ["X26", "K-"], [],
+                         release_idle_ms=50)
+    assert strokes == []
+
+
+def test_hid_double_tap_repeat():
+    strokes, _ = run_hid(["T-"], [], ["T-"], 0.2, [], double_tap_repeat=True,
+                         repeat_delay_ms=50, repeat_interval_ms=20)
+    assert len(strokes) > 3 and set(strokes) == {"T-"}
+
+
+def test_hid_idle_option():
+    assert PloverHidLive.get_option_info()["release_idle_ms"][0] == 500
+    from PySide6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    options = {f"{c.__module__}:{c.__name__}" for c in PloverHidLive.mro()}
+    plugins = {p.name: p.obj for p in registry.list_plugins("gui.qt.machine_option")
+               if p.name in options}
+    widget = plugins["plover_georgi_incremental.hid_live:PloverHidLive"]()
+    changes = []
+    widget.valueChanged.connect(lambda v: changes.append(dict(v)))
+    widget.setValue({k: v[0] for k, v in PloverHidLive.get_option_info().items()})
+    assert widget.release_idle_ms.text() == "500"
+    widget.release_idle_ms.textEdited.emit("250")  # as if typed
+    assert changes[-1]["release_idle_ms"] == 250
+    assert changes[-1]["repeat_delay_ms"] == 200
 
 
 def test_hid_first_up():

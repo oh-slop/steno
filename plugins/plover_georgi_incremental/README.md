@@ -9,6 +9,9 @@ own keymaps, so no keymap setup is needed.
 
 - **Plover HID Live**: for any keyboard that speaks Plover HID, such as a
   Georgi with the `plover_hid` keymap in `../../qmk`. There is no port to set.
+  To take a wrong key back, let go of it and hold the rest still for half a
+  second. The delay is "Drop released keys after" in the machine's options; 0
+  turns it off. (The `georginc` firmware does the same by itself.)
 - **Georgi Incremental**: for a Georgi with the older `georginc` firmware
   (`ohAitch/qmk_firmware`). It sends a Gemini PR packet on every key press and
   release, carrying the chord so far, and sets the PWR bit on the packet sent
