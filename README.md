@@ -2,7 +2,8 @@
 
 | Path | What | Branch |
 | --- | --- | --- |
-| `qmk` | Georgi firmware: `gboards/georgi:plover_hid` | `georgi-plover-hid`, on current QMK |
+| `georgi` | Georgi firmware, copied from QMK's `keyboards/gboards/georgi` | |
+| `qmk` | the upstream QMK that `georgi` builds against | detached, at the pinned commit |
 | `plover` | Plover, at the version of the installed app; unpatched, for reference | `georgi`, at v5.4.0 |
 | `plover-svg-visualizer` | fork of plover_svg_layout_display: live strokes, hints | `main` |
 | `plover-terminal-visualizer` | live translation preview in a terminal | `main` |
@@ -19,7 +20,7 @@ submodule commit here, run
 bin/update-trac && git push origin main main.trac
 ```
 
-`qmk` is too big for that; push it to its fork.
+`qmk` is too big for that, and unmodified: it comes from upstream.
 
 ## Plover
 
@@ -36,7 +37,8 @@ To tune the release delay, record key timings with `{PLOVER:RECORD_START}` and
 bin/build-firmware
 ```
 
-builds `qmk/gboards_georgi_plover_hid.hex` with QMK's Docker image. To flash it
+builds `georgi/keymaps/plover_hid` against `qmk`, with QMK's Docker image, to
+`qmk/gboards_georgi_plover_hid.hex`. To flash it
 (needs `dfu-programmer`; the old firmware cannot be read out first):
 
 ```bash

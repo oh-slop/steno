@@ -9,5 +9,5 @@
 	url = ./
 [submodule "qmk"]
 	path = qmk
-	url = https://github.com/ohAitch/qmk_firmware
-	branch = georgi-plover-hid
+	url = https://github.com/qmk/qmk_firmware
+	shallow = true

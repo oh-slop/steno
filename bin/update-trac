@@ -11,7 +11,7 @@ pins() {
   done | awk '$2 == "commit" {print $3}' | sort -u
 }
 
-# Not stored: qmk (over 500 MB; it lives in its fork), and the shallow
+# Not stored: qmk (over 500 MB; it is plain upstream), and the shallow
 # lapwing-for-beginners inside plover-svg-visualizer (it comes from upstream).
 exclude=$(pins . main qmk)
 for s in plover plover-svg-visualizer plover-terminal-visualizer; do
