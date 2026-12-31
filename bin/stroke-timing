@@ -11,7 +11,8 @@ Strokes are sorted into:
   starred    taken back with * afterwards (even if also fixed in flight)
 
 If hints were recorded, strokes are also checked against the stroke that was
-due, and replayed as if with other delays. Another valid outline for the same
+due, and replayed as if with other delays. Repeats of the last right stroke
+are left out of that. Another valid outline for the same
 word counts as wrong.
 """
 
@@ -78,11 +79,15 @@ def judge(events, hint, idle):
     """How a stroke went, given the one that was due."""
     sent = replay(events, idle)
     wrong = {steno_key(k) for _, keys in events for k in keys} - hint
-    # The longest wait with every wrong key let go and others held.
-    pressed, wait = set(), 0
+    # The longest wait with every wrong key let go and others held, since a
+    # wrong key was last pressed.
+    pressed, before, wait = set(), set(), 0
     for (t, keys), following in zip(events, events[1:]):
         held = set(map(steno_key, keys))
         pressed |= held
+        if (held - before) & wrong:
+            wait = 0
+        before = held
         if held and held <= hint and pressed & wrong:
             wait = max(wait, (following[0] - t) * 1000)
     if sent == hint:
@@ -163,13 +168,18 @@ def main():
         if args.idle is None:
             args.idle = next((e["idle"] for e in map(json.loads, lines) if "idle" in e), 500)
         hints = read_hints(lines)
-        measured = []
+        measured, last_right = [], None
         for events in read_strokes(lines):
             stroke = measure(events, args.idle)
             hint = due(hints, events[-1][0])
             if hint and hint != {"*"} and not stroke["not_steno"]:
                 stroke.update(judge(events, hint, args.idle))
-                if not set(map(steno_key, stroke["keys"])) <= {"*"}:
+                sent = replay(events, args.idle)
+                if sent == hint:
+                    last_right = hint
+                elif sent == last_right:
+                    stroke["outcome"] = "repeat"  # of the last word, for practice
+                if sent - {"*"} and stroke["outcome"] != "repeat":
                     hinted.append((events, hint, stroke))
             measured.append(stroke)
         strokes += classify(measured)
