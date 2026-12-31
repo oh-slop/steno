@@ -1,0 +1,9 @@
+#!/bin/bash
+# Lock config/plugins.in, with hashes, at the versions inside Plover.app where
+# it has the package. Needs uv.
+set -euo pipefail
+cd "$(dirname "$0")/../config"
+python=/Applications/Plover.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
+"$python" -B -m pip list --format=freeze 2>/dev/null | grep -vE '^(pip|wheel|plover)==' |
+    uv pip compile -q plugins.in -c - --generate-hashes --no-header \
+        --python-version 3.13 --python-platform x86_64-apple-darwin -o plugins.lock

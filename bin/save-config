@@ -1,0 +1,9 @@
+#!/bin/bash
+# Copy Plover's settings from this computer into config/. Stock dictionaries are
+# left out: Plover and plover-lapwing-aio come with them.
+set -euo pipefail
+cd "$(dirname "$0")/../config"
+from="$HOME/Library/Application Support/plover"
+cp "$from"/{plover.cfg,switch.json,user.json,null-commands.json} .
+cp "$from"/svg_layouts/lapwing/lapwing_{convert.py,layout.svg} svg_layouts/lapwing/
+chmod 644 ./*.cfg ./*.json

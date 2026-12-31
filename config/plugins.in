@@ -1,0 +1,12 @@
+# Plover and the plugins it uses, besides the ones in this repository.
+# After changing this, run bin/lock-plugins.
+plover[gui_qt]==5.4.0
+plover-dict-commands==0.2.5
+plover-lapwing-aio==1.5.0
+plover-last-translation==0.0.2
+plover-modal-dictionary==0.0.3
+plover-python-dictionary==1.2.1
+plover-retro-case==0.1.2
+plover-stitching==0.1.0
+plover-system-switcher==0.0.2
+lxml==6.2.1

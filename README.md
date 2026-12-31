@@ -8,6 +8,7 @@
 | `plover-svg-visualizer` | fork of plover_svg_layout_display: live strokes, hints | `main` |
 | `plover-terminal-visualizer` | live translation preview in a terminal | `main` |
 | `plugins` | the machines that feed the visualizers, and the Null system | |
+| `config` | Plover's settings, and the locked list of the other plugins | |
 
 ## Submodules
 
@@ -30,6 +31,20 @@ however it is started; no `PYTHONPATH` is needed. Then restart Plover.
 To tune the release delay, record key timings with `{PLOVER:RECORD_START}` and
 `{PLOVER:RECORD_STOP}` (see `plugins/plover_georgi_incremental`), then run
 `bin/stroke-timing` on the file in `recordings/`.
+
+### Settings and plugins
+
+`config/` has Plover's settings and the dictionaries that are not stock.
+`bin/save-config` copies them here again after a change; window positions and the
+display's options are not included.
+
+`config/plugins.in` lists the plugins from PyPI, and `config/plugins.lock` pins
+them and everything Plover 5.4.0 itself needs, with hashes, for Python 3.13 on an
+Intel Mac. `bin/lock-plugins` makes it again.
+
+To set up another computer: install Plover 5.4.0, copy the contents of `config/`
+except `plugins.*` to `~/Library/Application Support/plover/`, then run
+`bin/install-plugins` and `bin/link-plugins`, and start Plover.
 
 ## Firmware
 

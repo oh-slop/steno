@@ -1,0 +1,7 @@
+{
+"SW*EPBG": "{plover:switch_system:English Stenotype}",
+"SWHRA*P": "{plover:switch_system:Lapwing}",
+"SW*UL": "{plover:switch_system:Null}",
+"PHRO*PBD": "{PLOVER:RECORD_START}",
+"PHRO*FD": "{PLOVER:RECORD_STOP}"
+}

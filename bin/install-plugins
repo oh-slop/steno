@@ -1,0 +1,11 @@
+#!/bin/bash
+# Install the plugins in config/plugins.lock for /Applications/Plover.app.
+# Packages the app already has, at the right version, are left alone.
+# Then run bin/link-plugins for the plugins in this repository.
+set -euo pipefail
+cd "$(dirname "$0")/../config"
+python=/Applications/Plover.app/Contents/Frameworks/Python.framework/Versions/Current/bin/python3
+export PYTHONDONTWRITEBYTECODE=1
+export PYTHONUSERBASE=${PLOVER_PLUGINS:-$HOME/Library/Application Support/plover/plugins/mac}
+SSL_CERT_FILE=$("$python" -m certifi); export SSL_CERT_FILE
+"$python" -m pip install --user --require-hashes -r plugins.lock
