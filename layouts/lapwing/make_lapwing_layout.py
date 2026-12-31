@@ -62,7 +62,8 @@ def key_group(gid, shape_group, dx, label=None, label_offset=(0, 0)):
     """A new key group: `shape_group`'s outline moved by dx, with `label`."""
     g = ET.Element("{http://www.w3.org/2000/svg}g", id=gid)
     for child in shape_group:
-        if child.get("aria-label") is None:
+        # Touch markers belong to one key, not to its shape.
+        if child.get("aria-label") is None and child.get("class") != "touch":
             g.append(translated(child, dx, 0))
     if label is not None:
         g.append(translated(label, *label_offset))

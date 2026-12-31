@@ -8,6 +8,11 @@ matching the Lapwing system: the top-left key is `#`, the bottom-left key is
 - `lapwing_convert.py`: maps a stroke's keys to the SVG's key groups.
 - `make_lapwing_layout.py`: rebuilds `lapwing_layout.svg`.
 
+Lines inside the keys and the bumps on `O` and `E` mirror touch markers stuck
+on the keyboard, for noticing a hand that has shifted: beside `*`, beside
+`-DZ`, on top of `K-` and `-G`, and where the thumbs' keys meet. They are drawn
+in the English layout and carried over (`class="touch"` for the lines).
+
 ## Set up
 
 Copy both files somewhere stable, such as

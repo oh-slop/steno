@@ -122,7 +122,7 @@ svg = step(["S-", "T-"], released=True)  # released: pressed keys dimmed, unpres
 picture(svg, "released")
 assert 'stroke-opacity="0.4"' in group(svg, "ls"), group(svg, "ls")
 assert 'fill-opacity="0.4"' in group(svg, "lt"), group(svg, "lt")  # the letter
-assert group(svg, "lk_n").count("opacity=\".2\"") == 2  # unpressed: as before
+assert group(svg, "lk_n").count("opacity=\".2\"") == 3  # unpressed: as before, touch marker too
 
 # The engine's final stroke arrives after the release: still dimmed.
 tool.on_stroke(Stroke.from_keys(["S-", "T-"]))
