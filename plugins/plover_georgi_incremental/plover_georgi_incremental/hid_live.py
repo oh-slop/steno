@@ -34,18 +34,31 @@ class PloverHidLive(PloverHid):
     def __init__(self, params):
         super().__init__(params)
         self._visualizers = Visualizers()
+        self._capturing = False
 
     @classmethod
     def get_option_info(cls):
         return {**super().get_option_info(), "release_idle_ms": (500, int)}
 
+    def set_keymap(self, keymap):
+        super().set_keymap(keymap)
+        if self._capturing:  # the system was switched
+            self._tell_recorder()
+
+    def _tell_recorder(self):
+        buttons = {button: key for button, key in self.keymap.get_bindings().items()
+                   if key != "no-op"}
+        recorder.machine_started(self._params["release_idle_ms"], buttons)
+
     def start_capture(self):
         self._visualizers.start()
-        recorder.machine_started(self._params["release_idle_ms"])
+        self._capturing = True
+        self._tell_recorder()
         super().start_capture()
 
     def stop_capture(self):
         super().stop_capture()
+        self._capturing = False
         recorder.machine_stopped()
         self._visualizers.stop()
 

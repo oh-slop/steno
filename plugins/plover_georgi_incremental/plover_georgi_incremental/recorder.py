@@ -13,7 +13,8 @@ A recording is a file of JSON lines, slightly out of order:
     {"t": seconds, "keys": [keys held from then on]}
     {"t": seconds, "hint": [keys of the stroke due from then on]}, with
         "outline" when the hint was just set; from the SVG display
-    {"t": seconds, "idle": ms}, the release_idle_ms from then on
+    {"t": seconds, "idle": ms, "buttons": {button: steno key}}, the machine's
+        release_idle_ms and keymap from then on
 """
 
 import json
@@ -44,7 +45,7 @@ class Recorder:
         self._max_seconds = max_hours * 3600
         self._lock = threading.RLock()
         self._file = None
-        self._idle = None  # None while no machine can be recorded
+        self._machine = None  # its event; None while none can be recorded
 
     @property
     def active(self):
@@ -52,15 +53,16 @@ class Recorder:
 
     # --- from the machine ---
 
-    def machine_started(self, idle):
+    def machine_started(self, idle, buttons):
+        """Also called again when the keymap changes."""
         with self._lock:
-            self._idle = idle
-            self._write({"idle": idle})
+            self._machine = {"idle": idle, "buttons": buttons}
+            self._write(self._machine)
 
     def machine_stopped(self):
         with self._lock:
             self._write({"keys": []})
-            self._idle = None
+            self._machine = None
 
     def keys(self, key_state):
         if self.active:
@@ -73,7 +75,7 @@ class Recorder:
         with self._lock:
             if self.active:
                 return
-            if self._idle is None:
+            if self._machine is None:
                 log.warning("cannot record strokes: the machine is not Plover HID Live")
                 return
             try:
@@ -84,7 +86,7 @@ class Recorder:
                 log.error("cannot record strokes", exc_info=True)
                 return
             self._file = file
-            self._write({"idle": self._idle})
+            self._write(self._machine)
             threading.Thread(target=self._follow, args=(file,), name="georgi-recorder",
                              daemon=True).start()
         log.info("recording strokes to %s", file.name)

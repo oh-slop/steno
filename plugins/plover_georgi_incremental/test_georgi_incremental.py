@@ -233,7 +233,7 @@ def recorded(recorder):
 
 def test_recording_a_stroke():
     recorder, changes = make_recorder()
-    recorder.machine_started(240)
+    recorder.machine_started(240, {})
     recorder.start()
     recorder.start()  # nothing more
     original, hid_live.recorder = hid_live.recorder, recorder
@@ -241,7 +241,7 @@ def test_recording_a_stroke():
         run_hid(["S1-"], ["S1-", "T-"], [])
     finally:
         hid_live.recorder = original
-    recorder.machine_started(300)
+    recorder.machine_started(300, {})
     recorder.stop()
     recorder.stop()
     recorder.keys(1)  # not recorded any more
@@ -252,13 +252,42 @@ def test_recording_a_stroke():
     assert times == sorted(times) and abs(times[-1] - time.monotonic()) < 5
 
 
+def test_recording_notes_the_keymap_and_its_changes():
+    recorder, _ = make_recorder()
+    machine = PloverHidLive({k: v[0] for k, v in PloverHidLive.get_option_info().items()})
+    actions = system.KEYS + PloverHidLive.get_actions()
+
+    def keymap(mappings):
+        made = Keymap(PloverHidLive.get_keys(), actions)
+        made.set_mappings(mappings)
+        return made
+
+    original, hid_live.recorder = hid_live.recorder, recorder
+    base = hid_live.PloverHid
+    real = base.start_capture, base.stop_capture
+    base.start_capture = base.stop_capture = lambda self: None  # no keyboard
+    machine._visualizers = SimpleNamespace(start=lambda: None, stop=lambda: None)
+    try:
+        machine.set_keymap(keymap({"S-": ("S1-", "S2-"), "no-op": ("X1",)}))
+        machine.start_capture()
+        recorder.start()
+        machine.set_keymap(keymap({"#": ("S1-",), "S-": ("S2-",)}))
+        machine.stop_capture()
+        recorder.stop()
+    finally:
+        base.start_capture, base.stop_capture = real
+        hid_live.recorder = original
+    assert [e["buttons"] for e in recorded(recorder) if "buttons" in e] == [
+        {"S1-": "S-", "S2-": "S-"}, {"S1-": "#", "S2-": "S-"}]
+
+
 def test_recording_hints():
     from plover_svg_layout_display.hint_feed import HintFeed
     from plover_svg_layout_display import hint_feed
     original, hint_feed.feed = hint_feed.feed, HintFeed()
     try:
         recorder, _ = make_recorder()
-        recorder.machine_started(240)
+        recorder.machine_started(240, {})
         recorder.start()
         time.sleep(0.05)
         hint_feed.feed.publish(["T-"], [["T-"], ["K-"]])
@@ -271,7 +300,7 @@ def test_recording_hints():
 
 def test_recording_stops_by_itself():
     recorder, changes = make_recorder(max_hours=0.5 / 3600)
-    recorder.machine_started(240)
+    recorder.machine_started(240, {})
     recorder.start()
     assert recorder.active
     time.sleep(2.5)
@@ -281,7 +310,7 @@ def test_recording_stops_by_itself():
 def test_recording_needs_plover_hid_live():
     recorder, changes = make_recorder()
     recorder.start()
-    recorder.machine_started(240)
+    recorder.machine_started(240, {})
     recorder.machine_stopped()
     recorder.start()
     assert not recorder.active and changes == []
@@ -294,7 +323,7 @@ def test_record_commands():
     original = module.recorder
     module.recorder, changes = make_recorder()
     try:
-        module.recorder.machine_started(240)
+        module.recorder.machine_started(240, {})
         for name in ("start", "stop", "toggle", "toggle"):
             commands["record_" + name](None, "")
     finally:

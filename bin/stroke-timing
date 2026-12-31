@@ -28,11 +28,16 @@ STAR = {"*1", "*2", "*3", "*4"}
 HINT_LAG = 0.005  # seconds
 
 
-def steno_key(key):
+def steno_key(key, buttons):
     """The steno key of a button, such as * for *1."""
+    if buttons:
+        return buttons.get(key, key)
+    # Not in older recordings, all made with Lapwing.
+    if key == "S1-":
+        return "#"
     if key[0] in "*#":
         return key[0]
-    return "S-" if key in ("S1-", "S2-") else key
+    return "S-" if key == "S2-" else key
 
 
 def read_strokes(lines):
@@ -55,9 +60,10 @@ def read_hints(lines):
                    if "hint" in e), key=lambda hint: hint[0])
 
 
-def read_delays(lines):
-    """[(time, delay in ms from then on)], in order."""
-    return sorted((e.get("t", 0), e["idle"]) for e in map(json.loads, lines) if "idle" in e)
+def read_changes(lines, name):
+    """[(time, value from then on)] of a machine setting, in order."""
+    return sorted(((e.get("t", 0), e[name]) for e in map(json.loads, lines) if name in e),
+                  key=lambda change: change[0])
 
 
 def latest(changes, t, default=None):
@@ -77,18 +83,18 @@ def replay(events, idle):
         chord |= keys
         if idle and keys and (following[0] - t) * 1000 >= idle:
             chord = set(keys)
-    return frozenset(map(steno_key, chord))
+    return frozenset(chord)
 
 
 def judge(events, hint, idle):
     """How a stroke went, given the one that was due."""
     sent = replay(events, idle)
-    wrong = {steno_key(k) for _, keys in events for k in keys} - hint
+    wrong = {k for _, keys in events for k in keys} - hint
     # The longest wait with every wrong key let go and others held, since a
     # wrong key was last pressed.
     pressed, before, wait = set(), set(), 0
     for (t, keys), following in zip(events, events[1:]):
-        held = set(map(steno_key, keys))
+        held = set(keys)
         pressed |= held
         if (held - before) & wrong:
             wait = 0
@@ -170,7 +176,8 @@ def main():
     for name in args.files:
         with open(name) as f:
             lines = f.readlines()
-        delays = [(0, args.idle)] if args.idle is not None else read_delays(lines)
+        delays = [(0, args.idle)] if args.idle is not None else read_changes(lines, "idle")
+        keymaps = read_changes(lines, "buttons")
         hints = read_hints(lines)
         measured, last_right = [], None
         for events in read_strokes(lines):
@@ -178,6 +185,8 @@ def main():
             idle = latest(delays, end, 500)
             stroke = measure(events, idle)
             hint = latest(hints, end - HINT_LAG)
+            buttons = latest(keymaps, end)
+            events = [(t, frozenset(steno_key(k, buttons) for k in keys)) for t, keys in events]
             if hint and hint != {"*"} and not stroke["not_steno"]:
                 stroke.update(judge(events, hint, idle))
                 sent = replay(events, idle)
