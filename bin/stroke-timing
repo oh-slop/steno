@@ -2,13 +2,17 @@
 """Timings from bin/record-strokes, for choosing Plover HID Live's
 "Drop released keys after": bin/stroke-timing [--idle MS] [--json] FILE...
 
---idle is the setting in use while recording (default 500).
+--idle is the setting in use while recording, if not the recorded one.
 
 Strokes are sorted into:
   clean      neither of the others
   in-flight  a key was let go and dropped, by a pause of --idle or more
              while other keys were held
   starred    taken back with * afterwards (even if also fixed in flight)
+
+If hints were recorded, strokes are also checked against the stroke that was
+due, and replayed as if with other delays. Another valid outline for the same
+word counts as wrong.
 """
 
 import argparse
@@ -19,11 +23,22 @@ KINDS = ("clean", "in-flight", "starred")
 STAR = {"*1", "*2", "*3", "*4"}
 
 
+# Releasing a stroke moves the hint on; allow for that being logged first.
+HINT_LAG = 0.005  # seconds
+
+
+def steno_key(key):
+    """The steno key of a button, such as * for *1."""
+    if key[0] in "*#":
+        return key[0]
+    return "S-" if key in ("S1-", "S2-") else key
+
+
 def read_strokes(lines):
     """Lists of (time, set of keys held), each from first press to all up."""
     strokes, current = [], []
-    for line in lines:
-        event = json.loads(line)
+    events = [e for e in map(json.loads, lines) if "keys" in e]
+    for event in events:
         keys = frozenset(event["keys"])
         if current or keys:
             current.append((event["t"], keys))
@@ -31,6 +46,55 @@ def read_strokes(lines):
             strokes.append(current)
             current = []
     return strokes
+
+
+def read_hints(lines):
+    """[(time, set of keys due from then on)], in order."""
+    return sorted(((e["t"], frozenset(e["hint"])) for e in map(json.loads, lines)
+                   if "hint" in e), key=lambda hint: hint[0])
+
+
+def due(hints, end):
+    """The stroke that was due when the one released at `end` was made, or None."""
+    keys = None
+    for t, hint in hints:
+        if t > end - HINT_LAG:
+            break
+        keys = hint
+    return keys or None
+
+
+def replay(events, idle):
+    """The steno keys that would be sent with this delay, in ms; 0 is never."""
+    chord = set()
+    for (t, keys), following in zip(events, events[1:]):
+        chord |= keys
+        if idle and keys and (following[0] - t) * 1000 >= idle:
+            chord = set(keys)
+    return frozenset(map(steno_key, chord))
+
+
+def judge(events, hint, idle):
+    """How a stroke went, given the one that was due."""
+    sent = replay(events, idle)
+    wrong = {steno_key(k) for _, keys in events for k in keys} - hint
+    # The longest wait with every wrong key let go and others held.
+    pressed, wait = set(), 0
+    for (t, keys), following in zip(events, events[1:]):
+        held = set(map(steno_key, keys))
+        pressed |= held
+        if held and held <= hint and pressed & wrong:
+            wait = max(wait, (following[0] - t) * 1000)
+    if sent == hint:
+        outcome = "fixed" if wrong else "right"
+    elif hint - sent and hint <= replay(events, 0):
+        outcome = "lost a key"  # a right one was dropped
+    elif wait:
+        outcome = "fix too quick"
+    else:
+        outcome = "wrong"
+    return {"hint": sorted(hint), "outcome": outcome, "wrong_keys": sorted(wrong),
+            "missing_keys": sorted(hint - sent), "fix_wait": wait}
 
 
 def measure(events, idle):
@@ -88,14 +152,27 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("files", nargs="+")
-    parser.add_argument("--idle", type=float, default=500)
+    parser.add_argument("--idle", type=float)
     parser.add_argument("--json", action="store_true", help="print every stroke instead")
     args = parser.parse_args()
 
-    strokes = []
+    strokes, hinted = [], []
     for name in args.files:
         with open(name) as f:
-            strokes += classify([measure(e, args.idle) for e in read_strokes(f)])
+            lines = f.readlines()
+        if args.idle is None:
+            args.idle = next((e["idle"] for e in map(json.loads, lines) if "idle" in e), 500)
+        hints = read_hints(lines)
+        measured = []
+        for events in read_strokes(lines):
+            stroke = measure(events, args.idle)
+            hint = due(hints, events[-1][0])
+            if hint and hint != {"*"} and not stroke["not_steno"]:
+                stroke.update(judge(events, hint, args.idle))
+                if not set(map(steno_key, stroke["keys"])) <= {"*"}:
+                    hinted.append((events, hint, stroke))
+            measured.append(stroke)
+        strokes += classify(measured)
     if args.json:
         for s in strokes:
             print(json.dumps(s))
@@ -117,6 +194,23 @@ def main():
         for ms in range(100, int(args.idle) + 1, 50):
             n = sum(s["longest_wait"] >= ms for s in clean)
             print(f"  {ms:4} ms  {n:4}  {100 * n / len(clean):5.1f}%")
+
+    if hinted:
+        print(f"against the hints: {len(hinted)} strokes")
+        for outcome in ("right", "fixed", "fix too quick", "lost a key", "wrong"):
+            waits = [s["fix_wait"] for _, _, s in hinted if s["outcome"] == outcome]
+            print(f"  {outcome:14} {len(waits):4}", end="")
+            if outcome in ("fixed", "fix too quick") and waits:
+                print(f"  waited {min(waits):.0f} to {max(waits):.0f} ms,"
+                      f" median {statistics.median(waits):.0f}", end="")
+            print()
+        print("the same strokes with another delay:")
+        now = [replay(e, args.idle) == hint for e, hint, _ in hinted]
+        for ms in (*range(50, 401, 50), 500, 600, 800, 0):
+            then = [replay(e, ms) == hint for e, hint, _ in hinted]
+            print(f"  {str(ms) + ' ms' if ms else 'never':>6}  {sum(then):4} right"
+                  f"  {sum(b and not a for a, b in zip(now, then)):3} gained"
+                  f"  {sum(a and not b for a, b in zip(now, then)):3} lost")
 
 
 if __name__ == "__main__":
