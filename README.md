@@ -148,9 +148,10 @@ the order is only random; a low word limit makes that likelier.
 ### Typey Type's source
 
 The userscript relies on Typey Type's page and internals. `typey-type` is a
-submodule with the source of the version it was written against, v15.0.8, which
+submodule with the [source](https://github.com/didoesdigital/typey-type) of the version it was written against, v15.0.8, which
 was the live site on 2026-12-31. If the script breaks, compare it with a newer
-version. Nothing here runs or builds it:
+version. Nothing here runs or builds it. Its history is kept in the repository
+this one was cloned from, by [git-subtrac](https://github.com/apenwarr/git-subtrac):
 
 ```bash
 git submodule update --init typey-type
