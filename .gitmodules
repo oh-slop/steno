@@ -1,4 +1,0 @@
-[submodule "typey-type-data"]
-	path = typey-type-data
-	url = https://github.com/didoesdigital/typey-type-data.git
-	branch = master
