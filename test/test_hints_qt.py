@@ -58,6 +58,7 @@ NAMES = {(PURPLE, None): "pressed", (PURPLE, "0.4"): "released", (BLUE, "0.3"): 
          (RED, "0.8"): "err", (RED, "0.4"): "erred"}
 
 engine = SimpleNamespace(signal_connect=lambda *a: None,
+                         lookup={("PHRO*F",): "{PLOVER:SUSPEND}"}.get,
                          translator_state=SimpleNamespace(prev=lambda: []))
 tool = SVGLayoutDisplayTool(engine)
 tool.config.system_map["Lapwing"] = {
@@ -170,6 +171,12 @@ set_hint("TAL")
 assert press("PU") == {**dict.fromkeys(["lp", "ru"], "err"),
                        **dict.fromkeys(["lt", "la", "rl"], "hint")}
 release("PU")
+# A command to Plover isn't a mistake once released, and needs no undoing.
+set_hint("TAL")
+assert "err" in press("PHRO*F").values()  # could still become another chord
+found = release("PHRO*F")
+assert set(found.values()) == {"released", "hint"}
+assert {i for i in found if found[i] != "released"} == {"lt", "la", "rl"}
 set_hint("TAL/PUG")  # one stroke after another
 press("TAL")
 assert release("TAL") == {**dict.fromkeys(["lt", "la", "rl"], "released"),

@@ -95,7 +95,9 @@ The hint follows the strokes made since it was set, less those taken back
 with `*`. After a right stroke it moves to the outline's next one, and after
 the last it starts over. After a wrong stroke, first or later, it is `*`, once
 for each wrong stroke. Mistakes deleted some other way, such as with
-Backspace, still count until `*` or the next request.
+Backspace, still count until `*` or the next request. Strokes for Plover's own
+commands, whose dictionary entry starts with `{PLOVER:`, are skipped: once
+released they aren't marked wrong, and the hint stays as it was.
 
 Stroking `#` clears the hint too. Keys that were just released keep their
 look until the next press. With no hint showing, nothing is marked wrong.

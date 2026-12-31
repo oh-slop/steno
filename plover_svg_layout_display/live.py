@@ -190,12 +190,13 @@ class KeyLooks:
         self.released = False
         self.hints.press()
 
-    def release(self, keys):
-        """The chord `keys` was released."""
+    def release(self, stroke):
+        """The chord `stroke` was released."""
         self.released = True
         if options.enabled(self._tool, options.SHOW_HINTS):
             before = self.hints.shown
-            self.hints.release(keys)
+            self.hints.release(stroke.steno_keys, before and hints.is_command(
+                self._tool._engine.lookup((stroke.rtfcre,))))
             if self.hints.shown != before:
                 feed.publish(self.hints.shown)
         if self._groups is not None:
@@ -362,7 +363,7 @@ def show_in_tools(stroke, released, widgets):
                 widget.setWindowOpacity(1.0)  # dimmed by an earlier version
             looks = KeyLooks.of(widget)
             if released:
-                looks.release(stroke.steno_keys)
+                looks.release(stroke)
             else:
                 looks.press()
                 getattr(widget, method)(stroke)

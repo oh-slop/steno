@@ -23,6 +23,11 @@ CLEAR = frozenset(["#"])  # releasing this chord clears the hint
 UNDO = frozenset(["*"])  # takes back the stroke before it
 
 
+def is_command(translation):
+    """Whether a dictionary entry only tells Plover to do something."""
+    return (translation or "").strip().lower().startswith("{plover:")
+
+
 class HintState:
     """The outline hinted now, and how far into it the strokes since are.
 
@@ -59,10 +64,17 @@ class HintState:
     def press(self):
         self.expected = self.shown
 
-    def release(self, keys):
-        """The chord `keys` was released."""
+    def release(self, keys, command=False):
+        """The chord `keys` was released.
+
+        A `command` to Plover wrote nothing, so it is neither right nor
+        wrong, unless it is the stroke that is due.
+        """
         keys = frozenset(keys)
         self.expected = self.shown
+        if command and keys != self.expected:
+            self.expected = None
+            return
         if keys == CLEAR:
             self.set(None)
         elif self._wrong:

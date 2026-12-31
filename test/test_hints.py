@@ -18,6 +18,7 @@ from plover_svg_layout_display.hints import (
     HINT_HUE,
     HintState,
     _to_oklch,
+    is_command,
     with_hue,
 )
 
@@ -65,6 +66,23 @@ def test_hint_outline():
     assert state.shown == {"*"}
     state.release(["*"])
     assert state.shown == {"O-"}
+
+
+def test_commands():
+    for entry in ("{PLOVER:SUSPEND}", "{plover:switch_system:Lapwing}"):
+        assert is_command(entry), entry
+    for entry in (None, "", "plover", "{#Return}", "{^ing}", "=undo"):
+        assert not is_command(entry), entry
+    state = HintState()
+    state.set([["A-"], ["O-"]])
+    state.release(["S-"], command=True)  # neither right nor wrong
+    assert (state.expected, state.shown) == (None, {"A-"})
+    state.release(["T-"])
+    state.release(["S-"], command=True)  # the mistake before it still counts
+    assert (state.expected, state.shown) == (None, {"*"})
+    state.release(["*"])
+    state.release(["A-"], command=True)  # the stroke that is due
+    assert (state.expected, state.shown) == ({"A-"}, {"O-"})
 
 
 def test_parse_hint():
