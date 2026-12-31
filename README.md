@@ -50,5 +50,33 @@ Machine. With the older `georginc` firmware, use **Georgi Incremental**.
 `firmware/` has builds of both, to go back and forth; `georginc-2019-<layout>.hex` are the
 fork's `georginc` at af2cfff4e, built with a current compiler.
 
+### Coming back to this years later
+
+You probably don't need to build anything: `firmware/plover-hid.hex` is the
+finished firmware, for the Georgi's ATmega32U4. Flashing it takes only
+`dfu-programmer` (1.1.0 worked; `tools/` is not in git) and the reset button.
+If flashing fails, the keyboard stays in its bootloader, so try again.
+
+To change the firmware, edit `georgi/`, not QMK's copy in `qmk/`. `qmk` is pinned
+to the upstream commit this was built against; leave it there unless you need
+something newer. If you do move it, compare `georgi/` with the new
+`qmk/keyboards/gboards/georgi`, since upstream's fixes don't arrive by themselves.
+
+`bin/build-firmware` uses the `latest` Docker image, which will have moved on. The
+one that worked, in December 2026, has avr-gcc 15.2.0:
+
+```
+ghcr.io/qmk/qmk_cli@sha256:b7d7fa8fb4432b569931de5ad59098cb788f440ed61a62c5126746b71aee0f4a
+```
+
+With it, the build is 22544 of 28672 bytes, and differs from
+`firmware/plover-hid.hex` only in the build date.
+
+On the computer's side, this was used with Plover 5.4.0. The firmware speaks
+Plover HID, which Plover supports by itself since 5.1. If the plugins here no
+longer load, choose Plover's own **Plover HID** machine: steno works, but chords
+with FN or PWR may also reach Plover as strokes
+(see `georgi/keymaps/plover_hid/readme.md`).
+
 The 2017-18 incremental patches to Plover itself are not needed any more. They
 are in the `plover` remote `fork` (github.com/ohAitch/plover), branch `incremental`.
