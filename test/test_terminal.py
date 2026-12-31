@@ -1,14 +1,19 @@
 """Tests for the preview engine and its socket.
 
-Run with Plover's Python: python3 test/test_terminal.py
+Run with Plover's Python: PYTHONPATH=. python3 test/test_terminal.py
 """
 
 import json
 import os
+import pty
+import select
+import signal
 import site
 import socket
+import subprocess
 import sys
 import tempfile
+import termios
 import time
 
 from plover import system
@@ -253,7 +258,7 @@ def test_terminal_wraps_between_words():
 
 # --- socket, with a real preview engine process ----------------------------
 
-def test_socket_end_to_end():
+def make_server():
     tmp = tempfile.mkdtemp(prefix="georgi")
     words = os.path.join(tmp, "words.json")
     with open(words, "w") as f:
@@ -263,8 +268,12 @@ def test_socket_end_to_end():
         f.write("[System]\nname = English Stenotype\n\n[System: English Stenotype]\n"
                 "dictionaries = " + json.dumps([{"enabled": True, "path": words}]) + "\n")
     path = os.path.join(tmp, "p.sock")
-    server = PreviewServer(path, [sys.executable, "-m",
-                                  "plover_terminal_visualizer.engine", cfg])
+    return path, PreviewServer(
+        path, [sys.executable, "-m", "plover_terminal_visualizer.engine", cfg])
+
+
+def test_socket_end_to_end():
+    path, server = make_server()
     server.start()
     try:
         client = socket.socket(socket.AF_UNIX)
@@ -312,6 +321,51 @@ def test_socket_end_to_end():
     finally:
         server.stop()
     assert not os.path.exists(path)
+
+
+def test_client_waits_and_reconnects():
+    path, server = make_server()
+    client = os.path.join(os.path.dirname(__file__), "..", "terminal_preview.py")
+    master, slave = pty.openpty()
+    before = termios.tcgetattr(slave)
+    process = subprocess.Popen([sys.executable, client, path],
+                               stdin=slave, stdout=slave, start_new_session=True)
+    screen = Screen()
+
+    def read_until(condition):
+        deadline = time.time() + 10
+        while not condition(screen.text):
+            assert time.time() < deadline, repr(screen.raw)
+            if select.select([master], [], [], 0.2)[0]:
+                screen.feed(os.read(master, 4096).decode())
+
+    def waiting(text):
+        return text.endswith("[waiting for Plover...]")
+
+    try:
+        read_until(waiting)  # Started before Plover.
+        for restart in range(2):
+            server.start()
+            read_until(lambda text: text.count("[English Stenotype]") == restart + 1)
+            assert "waiting" not in screen.text, repr(screen.text)
+            server.send(TEFT, False)
+            read_until(lambda text: text.count("test") == restart + 1)
+            server.stop()
+            read_until(waiting)
+            # On its own line, and what was there stays.
+            assert screen.text.splitlines()[-2].endswith("test"), repr(screen.text)
+        assert process.poll() is None
+        process.send_signal(signal.SIGINT)
+        assert process.wait(5) == 0
+        after = termios.tcgetattr(slave)
+        after[3] &= ~termios.PENDIN  # macOS sets it when ICANON comes back.
+        assert after == before
+    finally:
+        process.kill()
+        process.wait()
+        server.stop()
+        os.close(master)
+        os.close(slave)
 
 
 if __name__ == "__main__":

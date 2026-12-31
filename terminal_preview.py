@@ -7,7 +7,8 @@ Connects to the preview socket and shows what it
 writes. Turns off the terminal's echo and discards anything typed here, so
 text the main Plover engine types into this window (when it has focus)
 doesn't mix with the preview. Sends the terminal's size at the start and
-when it changes, so lines wrap to fit. Press Ctrl-C to quit.
+when it changes, so lines wrap to fit. While Plover is not running, waits for
+it and connects again. Press Ctrl-C to quit.
 
 Needs only the standard library: any Python 3 will do.
 """
@@ -24,50 +25,109 @@ DEFAULT_SOCKET = os.path.expanduser(
     "~/Library/Application Support/plover/georgi-preview.sock")
 
 
-def main():
-    path = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SOCKET
-    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    try:
-        sock.connect(path)
-    except OSError as e:
-        sys.exit(f"cannot connect to {path}: {e}\n"
-                 "Is Plover running with a machine that feeds the preview?")
+RETRY_SECONDS = 0.5
 
-    def send_size(*_):
+
+class StdinClosed(Exception):
+    pass
+
+
+class Preview:
+    def __init__(self, path):
+        self.path = path
+        self.sock = None
+        self.stdin = sys.stdin.fileno()
+        self.out = sys.stdout.buffer
+        self.at_line_start = True
+
+    def write(self, data):
+        self.out.write(data)
+        self.out.flush()
+        self.at_line_start = data.endswith(b"\n")
+
+    def send_size(self, *_):
+        if self.sock is None:
+            return
         size = shutil.get_terminal_size()
-        sock.sendall(f"{size.lines} {size.columns}\n".encode())
+        try:
+            self.sock.sendall(f"{size.lines} {size.columns}\n".encode())
+        except OSError:
+            pass  # Closed: show() finds out by itself.
 
-    stdin = sys.stdin.fileno()
+    def discard_typing(self):
+        if not os.read(self.stdin, 4096):
+            raise StdinClosed
+
+    def connect(self):
+        """Try to connect; False if nothing is listening."""
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.connect(self.path)
+        except OSError:
+            sock.close()
+            return False
+        self.sock = sock
+        return True
+
+    def wait(self):
+        """Connect again and again, with a status line until it works."""
+        # Cut short, as a line that wraps could not be erased.
+        status = "[waiting for Plover...]"[:shutil.get_terminal_size().columns - 1]
+        self.write((b"" if self.at_line_start else b"\r\n") + status.encode())
+        try:
+            while True:
+                if select.select([self.stdin], [], [], RETRY_SECONDS)[0]:
+                    self.discard_typing()
+                if self.connect():
+                    return
+        finally:
+            self.write(b"\r\x1b[K")
+            self.at_line_start = True
+
+    def show(self):
+        """Show the preview until the connection closes."""
+        self.send_size()
+        while True:
+            readable, _, _ = select.select([self.sock, self.stdin], [], [])
+            if self.stdin in readable:
+                self.discard_typing()
+            if self.sock in readable:
+                try:
+                    data = self.sock.recv(65536)
+                except ConnectionError:
+                    data = b""
+                if not data:
+                    break
+                self.write(data)
+        self.sock.close()
+        self.sock = None
+
+    def run(self):
+        if not self.connect():
+            self.wait()
+        while True:
+            self.show()
+            self.wait()
+
+
+def main():
+    preview = Preview(sys.argv[1] if len(sys.argv) > 1 else DEFAULT_SOCKET)
+    stdin = preview.stdin
     saved = termios.tcgetattr(stdin) if os.isatty(stdin) else None
     if saved is not None:
         quiet = termios.tcgetattr(stdin)
         quiet[3] &= ~(termios.ECHO | termios.ICANON)  # no echo; Ctrl-C still works
         termios.tcsetattr(stdin, termios.TCSANOW, quiet)
-    signal.signal(signal.SIGWINCH, send_size)
-    out = sys.stdout.buffer
+    signal.signal(signal.SIGWINCH, preview.send_size)
     try:
-        send_size()
-        while True:
-            try:
-                readable, _, _ = select.select([sock, stdin], [], [])
-            except InterruptedError:
-                continue
-            if stdin in readable:
-                if not os.read(stdin, 4096):
-                    break  # stdin closed
-            if sock in readable:
-                data = sock.recv(65536)
-                if not data:
-                    print("\r\n[preview closed]")
-                    break
-                out.write(data)
-                out.flush()
+        preview.run()
+    except StdinClosed:
+        pass
     except KeyboardInterrupt:
         print("\r")
     finally:
         if saved is not None:
             termios.tcsetattr(stdin, termios.TCSANOW, saved)
-        sock.close()
 
 
 if __name__ == "__main__":

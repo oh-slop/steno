@@ -19,7 +19,9 @@ The client turns off the terminal's echo and discards anything typed into
 it, so if the window has focus, the text the main Plover engine types
 doesn't mix with the preview. It also sends the terminal's size (a line
 `ROWS COLS`) at the start and on every resize, so lines wrap to fit;
-without it they wrap at 60 columns. Plain `nc -U` works too, but keep the
+without it they wrap at 60 columns. When Plover closes or is not running yet,
+it shows `[waiting for Plover...]` and connects once Plover is there, so it
+can stay open across restarts. Plain `nc -U` works too, but keep the
 window unfocused.
 
 Each connection starts its own **preview engine**, a separate process with
@@ -49,5 +51,5 @@ other programs.
 With Plover's Python:
 
 ```bash
-python3 test/test_terminal.py
+PYTHONPATH=. python3 test/test_terminal.py
 ```
