@@ -2,3 +2,7 @@
 	path = lapwing-for-beginners
 	url = https://github.com/aerickt/lapwing-for-beginners
 	shallow = true
+[submodule "typey-type"]
+	path = typey-type
+	url = https://github.com/didoesdigital/typey-type.git
+	shallow = true

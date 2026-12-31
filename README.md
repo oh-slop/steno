@@ -145,6 +145,17 @@ changes the right consonants, the next the left. Each word comes as often as
 away for 8 words if possible. If the words can't alternate, the menu says so and
 the order is only random; a low word limit makes that likelier.
 
+### Typey Type's source
+
+The userscript relies on Typey Type's page and internals. `typey-type` is a
+submodule with the source of the version it was written against, v15.0.8, which
+was the live site on 2026-12-31. If the script breaks, compare it with a newer
+version. Nothing here runs or builds it:
+
+```bash
+git submodule update --init typey-type
+```
+
 ### Test
 
 With Plover's Python; the `_qt` ones need a display:
